@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+models/
+reports/
+*.joblib
+.env
+.vscode/
+.ipynb_checkpoints/
+todo.txt
+submission.csv
+competition_announcement.pdf
+starter-notebook.ipynb
+dataset/
