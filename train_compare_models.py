@@ -157,6 +157,7 @@ results = []
 print('\nEvaluating models with 5-fold cross-validation...\n')
 
 # Run CV manually to show progress bars per model and per fold
+per_fold_metrics = []
 for name, mdl in models.items():
     print(f'Evaluating {name}...')
     accs = []
@@ -164,22 +165,21 @@ for name, mdl in models.items():
     recalls = []
     f1s = []
     aucs = []
-    
+    train_accs = []
+    train_precs = []
+    train_recalls = []
+    train_f1s = []
+    train_aucs = []
     with tqdm(total=cv.get_n_splits(), desc=f'{name} folds', unit='fold') as pbar_folds:
         for fold_idx, (train_idx, test_idx) in enumerate(cv.split(X, y)):
             est = clone(mdl)
             X_tr, X_val = X[train_idx], X[test_idx]
             y_tr, y_val = y[train_idx], y[test_idx]
-            
-            # find the concrete classifier object (pipeline final estimator or estimator itself)
             clf = est
             if hasattr(est, 'named_steps') and 'clf' in getattr(est, 'named_steps'):
                 clf = est.named_steps['clf']
-            
             fit_kwargs = {}
             tq = None
-            
-            # LightGBM sklearn wrapper supports callbacks via fit params (use 'clf__callbacks' for Pipeline)
             if isinstance(clf, lgb.LGBMClassifier):
                 n_rounds = clf.get_params().get('n_estimators', None)
                 if n_rounds:
@@ -190,8 +190,6 @@ for name, mdl in models.items():
                         except Exception:
                             pass
                     fit_kwargs['clf__callbacks'] = [_lgb_tqdm_callback]
-            
-            # XGBoost sklearn wrapper callbacks
             elif isinstance(clf, xgb.XGBClassifier):
                 n_rounds = clf.get_params().get('n_estimators', None)
                 if n_rounds:
@@ -206,38 +204,29 @@ for name, mdl in models.items():
                                 pass
                             return False
                     fit_kwargs['clf__callbacks'] = [ _XGBTqdm(tq) ]
-            
-            # Fit estimator; Pipeline expects fitted params prefixed with step name (clf__...)
             try:
                 est.fit(X_tr, y_tr, **fit_kwargs)
             except TypeError as e:
                 msg = str(e)
-                # Some xgboost sklearn wrappers (older versions) don't accept callbacks in fit()
                 if 'callbacks' in msg or 'callback' in msg:
-                    # Retry without callbacks (remove clf__callbacks) so training continues
                     fit_kwargs.pop('clf__callbacks', None)
                     try:
                         est.fit(X_tr, y_tr, **fit_kwargs)
                     except Exception:
-                        # final fallback: plain fit without any kwargs
                         est.fit(X_tr, y_tr)
                 else:
-                    # unknown TypeError, re-raise
                     raise
-            
             if tq is not None:
                 try:
                     tq.close()
                 except Exception:
                     pass
-            
-            # Predictions and metrics
+            # Validation predictions and metrics
             if hasattr(est, 'predict_proba'):
                 y_pred = est.predict(X_val)
                 try:
                     y_prob = est.predict_proba(X_val)[:, 1]
                 except Exception:
-                    # fallback to decision_function or predictions
                     if hasattr(est, 'decision_function'):
                         y_prob = est.decision_function(X_val)
                     else:
@@ -248,7 +237,6 @@ for name, mdl in models.items():
                     y_prob = est.decision_function(X_val)
                 else:
                     y_prob = y_pred
-            
             accs.append(metrics.accuracy_score(y_val, y_pred))
             precs.append(metrics.precision_score(y_val, y_pred, zero_division=0))
             recalls.append(metrics.recall_score(y_val, y_pred, zero_division=0))
@@ -257,9 +245,39 @@ for name, mdl in models.items():
                 aucs.append(metrics.roc_auc_score(y_val, y_prob))
             except Exception:
                 aucs.append(0.0)
-            
+            # Training predictions and metrics
+            y_pred_train = est.predict(X_tr)
+            try:
+                y_prob_train = est.predict_proba(X_tr)[:, 1]
+            except Exception:
+                if hasattr(est, 'decision_function'):
+                    y_prob_train = est.decision_function(X_tr)
+                else:
+                    y_prob_train = y_pred_train
+            train_accs.append(metrics.accuracy_score(y_tr, y_pred_train))
+            train_precs.append(metrics.precision_score(y_tr, y_pred_train, zero_division=0))
+            train_recalls.append(metrics.recall_score(y_tr, y_pred_train, zero_division=0))
+            train_f1s.append(metrics.f1_score(y_tr, y_pred_train, zero_division=0))
+            try:
+                train_aucs.append(metrics.roc_auc_score(y_tr, y_prob_train))
+            except Exception:
+                train_aucs.append(0.0)
+            # Save per-fold metrics for later analysis/plotting
+            per_fold_metrics.append({
+                'model': name,
+                'fold': fold_idx,
+                'train_accuracy': train_accs[-1],
+                'train_precision': train_precs[-1],
+                'train_recall': train_recalls[-1],
+                'train_f1': train_f1s[-1],
+                'train_roc_auc': train_aucs[-1],
+                'val_accuracy': accs[-1],
+                'val_precision': precs[-1],
+                'val_recall': recalls[-1],
+                'val_f1': f1s[-1],
+                'val_roc_auc': aucs[-1]
+            })
             pbar_folds.update(1)
-    
     row = {
         'model': name,
         'accuracy_mean': np.mean(accs),
@@ -276,11 +294,43 @@ for name, mdl in models.items():
 df_report = pd.DataFrame(results).sort_values('roc_auc_mean', ascending=False)
 df_report.to_csv(REPORT_CSV, index=False)
 
+
 print('\n' + '='*70)
 print('MODEL COMPARISON RESULTS (sorted by ROC-AUC)')
 print('='*70)
 print(df_report.to_string(index=False))
 print('='*70)
+
+# Save per-fold metrics for learning curve analysis
+per_fold_metrics_df = pd.DataFrame(per_fold_metrics)
+per_fold_metrics_df.to_csv('reports/learning_curves.csv', index=False)
+print('\nSaved per-fold training/validation metrics to reports/learning_curves.csv')
+import matplotlib.pyplot as plt
+
+def plot_learning_curves(csv_path='reports/learning_curves.csv', out_dir='reports'):
+    df = pd.read_csv(csv_path)
+    metrics = ['accuracy', 'precision', 'recall', 'f1', 'roc_auc']
+    models = df['model'].unique()
+    for model in models:
+        df_model = df[df['model'] == model]
+        folds = df_model['fold'].values
+        for metric in metrics:
+            plt.figure(figsize=(7, 5))
+            plt.plot(folds, df_model[f'train_{metric}'], marker='o', label=f'Train {metric}')
+            plt.plot(folds, df_model[f'val_{metric}'], marker='o', label=f'Val {metric}')
+            plt.title(f'{model} - {metric.capitalize()} per Fold')
+            plt.xlabel('Fold')
+            plt.ylabel(metric.capitalize())
+            plt.legend()
+            plt.grid(True)
+            plt.tight_layout()
+            out_path = os.path.join(out_dir, f'{model}_learning_curve_{metric}.png')
+            plt.savefig(out_path)
+            plt.close()
+            print(f'Saved plot: {out_path}')
+
+print('\nGenerating learning curve plots...')
+plot_learning_curves()
 
 # Train all models on full dataset and save them
 print(f"\nTraining all models on full dataset and saving...")
