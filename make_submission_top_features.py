@@ -1,0 +1,171 @@
+"""Generate a submission using the TOP-K features and a saved model.
+
+Usage examples:
+    py -3 make_submission_top_features.py --model-path models/logreg_best.joblib
+    py -3 make_submission_top_features.py --top-k 250
+
+If --model-path is not provided the script will pick the first `*_best.joblib` file
+in the `models/` directory.
+"""
+
+import os
+import glob
+import argparse
+import joblib
+import numpy as np
+import pandas as pd
+from load_data import load_test_data
+from features import create_simple_features
+
+FEATURES_CSV = os.path.join('reports', 'feature_importances.csv')
+DEFAULT_TOP_K = 250
+MODEL_DIR = 'models'
+TEST_PATH = os.path.join('dataset', 'test.jsonl')
+
+
+def load_top_features(top_k=DEFAULT_TOP_K):
+    if os.path.exists(FEATURES_CSV):
+        try:
+            df = pd.read_csv(FEATURES_CSV)
+            if 'feature' in df.columns:
+                # RFE-style output
+                if 'selected' in df.columns and 'ranking' in df.columns:
+                    sel = df[df['selected'] == True]
+                    if not sel.empty:
+                        df_top = sel.sort_values('ranking', ascending=True)
+                        return [f for f in df_top['feature'].tolist()[:top_k]]
+                return [f for f in df['feature'].tolist()[:top_k]]
+        except Exception as e:
+            print(f'Warning: could not read {FEATURES_CSV}: {e}')
+    print(f'No feature importances found at {FEATURES_CSV}; will use all features from test dataset')
+    return None
+
+
+def _get_model_feature_names(model):
+    if hasattr(model, 'named_steps'):
+        pre = model.named_steps.get('pre')
+        if pre is not None:
+            if hasattr(pre, 'feature_names_in_'):
+                return list(pre.feature_names_in_)
+            if hasattr(pre, 'steps'):
+                for _, step in getattr(pre, 'steps'):
+                    if hasattr(step, 'feature_names_in_'):
+                        return list(step.feature_names_in_)
+    if hasattr(model, 'feature_names_in_'):
+        return list(model.feature_names_in_)
+    return None
+
+
+def _get_model_n_features(model):
+    if hasattr(model, 'named_steps'):
+        pre = model.named_steps.get('pre')
+        if pre is not None and hasattr(pre, 'n_features_in_'):
+            return int(pre.n_features_in_)
+        for _, step in model.named_steps.items():
+            if hasattr(step, 'n_features_in_'):
+                return int(step.n_features_in_)
+    if hasattr(model, 'n_features_in_'):
+        return int(model.n_features_in_)
+    return None
+
+
+def align_df_for_model(df, feature_list, model):
+    # Ensure df contains the chosen feature_list
+    if feature_list is not None:
+        # Only keep columns that exist; missing ones will be added as NaN below
+        df_use = df.copy()
+        missing_cols = [c for c in feature_list if c not in df_use.columns]
+        if missing_cols:
+            # create a small DataFrame of NaNs and concat once to avoid fragmentation
+            add = pd.DataFrame({c: np.nan for c in missing_cols}, index=df_use.index)
+            df_use = pd.concat([df_use, add], axis=1)
+        df_use = df_use[feature_list]
+    else:
+        # use all columns except battle_id/player_won
+        df_use = df[[c for c in df.columns if c not in ['battle_id', 'player_won']]].copy()
+
+    # Now align to model expected inputs
+    model_feat = _get_model_feature_names(model)
+    if model_feat is not None:
+        # add missing
+        for c in model_feat:
+            if c not in df_use.columns:
+                df_use[c] = np.nan
+        return df_use[model_feat]
+
+    nreq = _get_model_n_features(model)
+    if nreq is not None:
+        if df_use.shape[1] < nreq:
+            n_missing = nreq - df_use.shape[1]
+            add = pd.DataFrame({f'__pad_{i}': np.nan for i in range(n_missing)}, index=df_use.index)
+            df_use = pd.concat([df_use, add], axis=1)
+        return df_use.iloc[:, :nreq]
+
+    return df_use
+
+
+def find_model_path(provided_path=None):
+    if provided_path:
+        if os.path.exists(provided_path):
+            return provided_path
+        else:
+            raise FileNotFoundError(f'Model file not found: {provided_path}')
+    # pick first *_best.joblib or any joblib in models/
+    candidates = glob.glob(os.path.join(MODEL_DIR, '*_best.joblib'))
+    if not candidates:
+        candidates = glob.glob(os.path.join(MODEL_DIR, '*.joblib'))
+    if not candidates:
+        raise FileNotFoundError(f'No model files found in {MODEL_DIR}')
+    return candidates[0]
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--model-path', default=None)
+    parser.add_argument('--top-k', type=int, default=DEFAULT_TOP_K)
+    parser.add_argument('--test-path', default=TEST_PATH)
+    parser.add_argument('--output', default=None)
+    args = parser.parse_args()
+
+    model_path = find_model_path(args.model_path)
+    model_name = os.path.basename(model_path).replace('.joblib', '')
+    print(f'Loading model: {model_path}')
+    model = joblib.load(model_path)
+
+    print('Loading test data...')
+    test_data = load_test_data(args.test_path)
+    if test_data is None:
+        raise RuntimeError('Could not load test data')
+
+    print('Creating features for test data...')
+    test_df = create_simple_features(test_data)
+
+    top_features = load_top_features(args.top_k)
+    if top_features is not None:
+        chosen = [f for f in top_features if f in test_df.columns]
+        if len(chosen) == 0:
+            print('Warning: no top features present in test data; falling back to all features')
+            chosen = None
+        else:
+            print(f'Using {len(chosen)} top features')
+    else:
+        chosen = None
+
+    print('Aligning test data to model inputs...')
+    X_align = align_df_for_model(test_df, chosen, model)
+
+    print('Generating predictions...')
+    try:
+        preds = model.predict(X_align)
+    except Exception:
+        # last-resort try with numpy
+        preds = model.predict(X_align.values)
+
+    submission_filename = args.output or f'submission_top{args.top_k}_{model_name}.csv'
+    sub_df = pd.DataFrame({'battle_id': test_df['battle_id'], 'player_won': preds})
+    sub_df.to_csv(submission_filename, index=False)
+    print(f'Submission saved to {submission_filename} (total {len(sub_df)} rows)')
+
+
+if __name__ == '__main__':
+    main()

@@ -28,9 +28,43 @@ os.makedirs(MODEL_DIR, exist_ok=True)
 train_data = load_train_data(TRAIN_PATH)
 
 # Feature extraction
+TOP_K_FEATURES = 250
+FEATURE_IMPORTANCE_CSV = os.path.join('reports', 'feature_importances.csv')
+
 print('Creating features...')
 train_df = create_simple_features(train_data)
-features = [c for c in train_df.columns if c not in ['battle_id', 'player_won']]
+# all available features in dataframe
+all_features = [c for c in train_df.columns if c not in ['battle_id', 'player_won']]
+
+# Try to load top features produced by feature_selection.py
+top_features = None
+if os.path.exists(FEATURE_IMPORTANCE_CSV):
+    try:
+        df_imp = pd.read_csv(FEATURE_IMPORTANCE_CSV)
+        if 'feature' in df_imp.columns:
+            # RFE output has 'selected' and 'ranking'
+            if 'selected' in df_imp.columns and 'ranking' in df_imp.columns:
+                sel = df_imp[df_imp['selected'] == True]
+                if not sel.empty:
+                    df_top = sel.sort_values('ranking', ascending=True)
+                    top_features = df_top['feature'].tolist()[:TOP_K_FEATURES]
+            else:
+                top_features = df_imp['feature'].tolist()[:TOP_K_FEATURES]
+    except Exception as e:
+        print(f"Warning: couldn't read feature importances file: {e}")
+
+if top_features:
+    # keep only features that actually exist in the dataframe, preserving order
+    features = [f for f in top_features if f in all_features]
+    if len(features) == 0:
+        print('Warning: top features file found but none match available features; using all features instead.')
+        features = all_features
+    else:
+        print(f'Using top {len(features)} features from {FEATURE_IMPORTANCE_CSV}')
+else:
+    features = all_features
+    print(f'No feature importance file found; using all {len(features)} features')
+
 X = train_df[features].values  # Convert to numpy immediately
 y = train_df['player_won'].values
 
