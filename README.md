@@ -24,3 +24,42 @@ Notes
 - Timeline/live features are enabled by default in `features.py`. If you want to run experiments without timeline features, use the `features.create_simple_features` function after modifying it or use the `train_compare_models.py` script variant included in `experiments/`.
 
 License: MIT
+
+
+
+## Cristian
+### Step 1: Train and compare all models
+```
+python train_compare_models.py
+```
+### Step 2: Generate submission with the best model
+
+```
+python make_submission_best.py
+```
+
+When you run train_compare_models.py, it evaluates all six models and saves only the best one:​
+
+* If LightGBM is best → models/lgb_best.joblib
+
+* If XGBoost is best → models/xgb_best.joblib
+
+* If RandomForest is best → models/rf_best.joblib
+
+* If Stacking is best → models/stacking_best.joblib
+
+* If Voting is best → models/voting_best.joblib
+
+* If LogisticRegression is best → models/logreg_best.joblib
+
+The script automatically:
+
+Finds whatever *_best.joblib file exists​
+
+Loads that model
+
+Shows you the model comparison results from reports/model_comparison.csv​
+
+Generates predictions with the best model
+
+Names the submission file after the model (e.g., submission_lgb.csv)
