@@ -501,6 +501,72 @@ def create_simple_features(data):
         features['p1_status_inflictions'] = count_inflictions(p2_status_by_turn)
         features['p2_status_inflictions'] = count_inflictions(p1_status_by_turn)
 
+        # --- Derived ratio features ---
+        # Use a small epsilon to avoid division by zero
+        eps = 1e-8
+        p1_dmg = float(features.get('p1_total_damage_dealt_est', 0.0))
+        p2_dmg = float(features.get('p2_total_damage_dealt_est', 0.0))
+        features['damage_efficiency_ratio'] = p1_dmg / (p2_dmg + eps)
+
+        p1_inf = float(features.get('p1_status_inflictions', 0.0))
+        p2_inf = float(features.get('p2_status_inflictions', 0.0))
+        features['status_control_ratio'] = p1_inf / (p2_inf + eps)
+
+        p1_sw = float(features.get('p1_switches', 0.0))
+        p2_sw = float(features.get('p2_switches', 0.0))
+        features['switch_ratio'] = p1_sw / (p2_sw + eps)
+
+        # --- HP momentum: change in HP advantage over the last 5 turns ---
+        # default turn indices (max_turns defined earlier)
+        t_end = max_turns
+        t_start = max(1, max_turns - 5)
+        hp_end = features.get(f'hp_adv_turn_{t_end}', 0.0)
+        hp_start = features.get(f'hp_adv_turn_{t_start}', 0.0)
+        features['hp_adv_momentum_last_5_turns'] = float(hp_end - hp_start)
+
+        # --- Turn of first faint ---
+        # Find earliest turn where a player's hp dropped from >0 to <=0
+        def _first_faint_turn(hp_by_turn_dict):
+            turns = sorted(hp_by_turn_dict.keys())
+            prev = None
+            for tt in turns:
+                cur = float(hp_by_turn_dict.get(tt, 0.0))
+                if prev is not None and prev > 0 and cur <= 0:
+                    return int(tt)
+                prev = cur
+            return 0
+
+        fb1 = _first_faint_turn(p1_hp_by_turn)
+        fb2 = _first_faint_turn(p2_hp_by_turn)
+        # overall first faint (0 if none)
+        if fb1 == 0 and fb2 == 0:
+            features['turn_of_first_faint'] = 0
+        elif fb1 == 0:
+            features['turn_of_first_faint'] = fb2
+        elif fb2 == 0:
+            features['turn_of_first_faint'] = fb1
+        else:
+            features['turn_of_first_faint'] = int(min(fb1, fb2))
+
+        # --- Volatility (std) of HP loss per turn for each player ---
+        def _hp_loss_std(hp_by_turn_dict):
+            turns = sorted(hp_by_turn_dict.keys())
+            if not turns:
+                return 0.0
+            losses = []
+            prev = hp_by_turn_dict.get(turns[0], 0.0)
+            for tt in turns[1:]:
+                cur = hp_by_turn_dict.get(tt, prev)
+                loss = float(max(0.0, prev - cur))
+                losses.append(loss)
+                prev = cur
+            if len(losses) == 0:
+                return 0.0
+            return float(np.std(np.array(losses, dtype=float)))
+
+        features['p1_hp_loss_volatility'] = _hp_loss_std(p1_hp_by_turn)
+        features['p2_hp_loss_volatility'] = _hp_loss_std(p2_hp_by_turn)
+
         features['battle_id'] = battle.get('battle_id')
         if 'player_won' in battle:
             features['player_won'] = int(battle['player_won'])
