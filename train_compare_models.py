@@ -11,6 +11,9 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.ensemble import StackingClassifier, VotingClassifier
 import lightgbm as lgb
 import xgboost as xgb
+from tqdm import tqdm
+from sklearn.base import clone
+from sklearn import metrics
 from load_data import load_train_data
 from features import create_simple_features
 
@@ -113,20 +116,106 @@ scoring = ['accuracy', 'precision', 'recall', 'f1', 'roc_auc']
 results = []
 
 print('\nEvaluating models with 5-fold cross-validation...\n')
+# Run CV manually to show progress bars per model and per fold
 for name, mdl in models.items():
-    print(f'Evaluating {name}...', end=' ', flush=True)
-    scores = cross_validate(mdl, X, y, cv=cv, scoring=scoring, n_jobs=1, return_train_score=False)
+    print(f'Evaluating {name}...')
+    accs = []
+    precs = []
+    recalls = []
+    f1s = []
+    aucs = []
+
+    with tqdm(total=cv.get_n_splits(), desc=f'{name} folds', unit='fold') as pbar_folds:
+        for fold_idx, (train_idx, test_idx) in enumerate(cv.split(X, y)):
+            est = clone(mdl)
+            X_tr, X_val = X[train_idx], X[test_idx]
+            y_tr, y_val = y[train_idx], y[test_idx]
+
+            # find the concrete classifier object (pipeline final estimator or estimator itself)
+            clf = est
+            if hasattr(est, 'named_steps') and 'clf' in getattr(est, 'named_steps'):
+                clf = est.named_steps['clf']
+
+            fit_kwargs = {}
+            tq = None
+
+            # LightGBM sklearn wrapper supports callbacks via fit params (use 'clf__callbacks' for Pipeline)
+            if isinstance(clf, lgb.LGBMClassifier):
+                n_rounds = clf.get_params().get('n_estimators', None)
+                if n_rounds:
+                    tq = tqdm(total=n_rounds, desc=f'{name} fold{fold_idx} iters', leave=False)
+                    def _lgb_tqdm_callback(env):
+                        try:
+                            tq.update(1)
+                        except Exception:
+                            pass
+                    fit_kwargs['clf__callbacks'] = [_lgb_tqdm_callback]
+
+            # XGBoost sklearn wrapper callbacks
+            elif isinstance(clf, xgb.XGBClassifier):
+                n_rounds = clf.get_params().get('n_estimators', None)
+                if n_rounds:
+                    tq = tqdm(total=n_rounds, desc=f'{name} fold{fold_idx} iters', leave=False)
+                    class _XGBTqdm(xgb.callback.TrainingCallback):
+                        def __init__(self, tq_):
+                            self.tq = tq_
+                        def after_iteration(self, model, epoch, evals_log=None):
+                            try:
+                                self.tq.update(1)
+                            except Exception:
+                                pass
+                            return False
+                    fit_kwargs['clf__callbacks'] = [ _XGBTqdm(tq) ]
+
+            # Fit estimator; Pipeline expects fitted params prefixed with step name (clf__...)
+            est.fit(X_tr, y_tr, **fit_kwargs)
+
+            if tq is not None:
+                try:
+                    tq.close()
+                except Exception:
+                    pass
+
+            # Predictions and metrics
+            if hasattr(est, 'predict_proba'):
+                y_pred = est.predict(X_val)
+                try:
+                    y_prob = est.predict_proba(X_val)[:, 1]
+                except Exception:
+                    # fallback to decision_function or predictions
+                    if hasattr(est, 'decision_function'):
+                        y_prob = est.decision_function(X_val)
+                    else:
+                        y_prob = y_pred
+            else:
+                y_pred = est.predict(X_val)
+                if hasattr(est, 'decision_function'):
+                    y_prob = est.decision_function(X_val)
+                else:
+                    y_prob = y_pred
+
+            accs.append(metrics.accuracy_score(y_val, y_pred))
+            precs.append(metrics.precision_score(y_val, y_pred, zero_division=0))
+            recalls.append(metrics.recall_score(y_val, y_pred, zero_division=0))
+            f1s.append(metrics.f1_score(y_val, y_pred, zero_division=0))
+            try:
+                aucs.append(metrics.roc_auc_score(y_val, y_prob))
+            except Exception:
+                aucs.append(0.0)
+
+            pbar_folds.update(1)
+
     row = {
         'model': name,
-        'accuracy_mean': np.mean(scores['test_accuracy']),
-        'accuracy_std': np.std(scores['test_accuracy']),
-        'precision_mean': np.mean(scores['test_precision']),
-        'recall_mean': np.mean(scores['test_recall']),
-        'f1_mean': np.mean(scores['test_f1']),
-        'roc_auc_mean': np.mean(scores['test_roc_auc'])
+        'accuracy_mean': np.mean(accs),
+        'accuracy_std': np.std(accs),
+        'precision_mean': np.mean(precs),
+        'recall_mean': np.mean(recalls),
+        'f1_mean': np.mean(f1s),
+        'roc_auc_mean': np.mean(aucs)
     }
     results.append(row)
-    print(f'✓ (AUC: {row["roc_auc_mean"]:.4f})')
+    print(f'✓ {name} done (AUC: {row["roc_auc_mean"]:.4f})')
 
 # Save report
 df_report = pd.DataFrame(results).sort_values('roc_auc_mean', ascending=False)
