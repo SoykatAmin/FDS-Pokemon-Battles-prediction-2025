@@ -27,7 +27,6 @@ os.makedirs(MODEL_DIR, exist_ok=True)
 
 # Load data
 train_data = load_train_data(TRAIN_PATH)
-
 parser = argparse.ArgumentParser(description='Train and compare models. Use --top-k N to train on top N features (requires reports/feature_importances.csv). Use 0 for all features (default).')
 parser.add_argument('--top-k', type=int, default=0, help='Number of top features to use (0 = all)')
 args = parser.parse_args()
@@ -35,13 +34,13 @@ args = parser.parse_args()
 # Feature extraction
 print('Creating features...')
 train_df = create_simple_features(train_data)
+
 # all available features in dataframe
 all_features = [c for c in train_df.columns if c not in ['battle_id', 'player_won']]
-
 FEATURE_IMPORTANCE_CSV = os.path.join('reports', 'feature_importances.csv')
 TOP_K_FEATURES = args.top_k if args.top_k and args.top_k > 0 else None
-
 features = None
+
 if TOP_K_FEATURES:
     top_features = None
     if os.path.exists(FEATURE_IMPORTANCE_CSV):
@@ -57,7 +56,6 @@ if TOP_K_FEATURES:
                     top_features = df_imp['feature'].tolist()[:TOP_K_FEATURES]
         except Exception as e:
             print(f"Warning: couldn't read feature importances file: {e}")
-
     if top_features:
         features = [f for f in top_features if f in all_features]
         if len(features) == 0:
@@ -72,7 +70,7 @@ else:
     features = all_features
     print(f'Using all {len(features)} features (no --top-k or top-k=0)')
 
-X = train_df[features].values  # Convert to numpy immediately
+X = train_df[features].values # Convert to numpy immediately
 y = train_df['player_won'].values
 
 # Preprocessing pipeline (NO to_numpy transformer needed - already numpy arrays)
@@ -84,49 +82,49 @@ preprocessor = Pipeline([
 # Define models
 models = {
     'logreg': Pipeline([
-        ('pre', preprocessor), 
+        ('pre', preprocessor),
         ('clf', LogisticRegression(random_state=42, solver='saga', max_iter=10000, n_jobs=-1))
     ]),
     'rf': Pipeline([
-        ('pre', preprocessor), 
+        ('pre', preprocessor),
         ('clf', RandomForestClassifier(n_estimators=200, random_state=42, n_jobs=-1))
     ]),
     'lgb': Pipeline([
-        ('pre', preprocessor), 
-        ('clf', lgb.LGBMClassifier(n_estimators=500, learning_rate=0.05, min_child_samples=10, 
-                                    verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True))
+        ('pre', preprocessor),
+        ('clf', lgb.LGBMClassifier(n_estimators=500, learning_rate=0.05, min_child_samples=10,
+                                   verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True))
     ])
 }
 
 # Add XGBoost
 models['xgb'] = Pipeline([
-    ('pre', preprocessor), 
-    ('clf', xgb.XGBClassifier(n_estimators=300, learning_rate=0.05, eval_metric='logloss', 
+    ('pre', preprocessor),
+    ('clf', xgb.XGBClassifier(n_estimators=300, learning_rate=0.05, eval_metric='logloss',
                               verbosity=0, random_state=42, n_jobs=4))
 ])
 
 # Stacking ensemble
 stack_estimators = [
     ('logreg', Pipeline([
-        ('pre', preprocessor), 
+        ('pre', preprocessor),
         ('clf', LogisticRegression(random_state=42, solver='saga', max_iter=10000))
     ])),
     ('rf', Pipeline([
-        ('pre', preprocessor), 
+        ('pre', preprocessor),
         ('clf', RandomForestClassifier(n_estimators=200, random_state=42, n_jobs=-1))
     ])),
     ('lgb', Pipeline([
-        ('pre', preprocessor), 
-        ('clf', lgb.LGBMClassifier(n_estimators=300, learning_rate=0.05, min_child_samples=10, 
-                                    verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True))
+        ('pre', preprocessor),
+        ('clf', lgb.LGBMClassifier(n_estimators=300, learning_rate=0.05, min_child_samples=10,
+                                   verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True))
     ]))
 ]
 
 stack_clf = StackingClassifier(
-    estimators=stack_estimators, 
-    final_estimator=LogisticRegression(random_state=42, max_iter=10000), 
-    cv=3, 
-    n_jobs=4, 
+    estimators=stack_estimators,
+    final_estimator=LogisticRegression(random_state=42, max_iter=10000),
+    cv=3,
+    n_jobs=4,
     passthrough=False
 )
 models['stacking'] = stack_clf
@@ -134,17 +132,17 @@ models['stacking'] = stack_clf
 # Voting classifier
 voting_estimators = [
     ('logreg', Pipeline([
-        ('pre', preprocessor), 
+        ('pre', preprocessor),
         ('clf', LogisticRegression(random_state=42, solver='saga', max_iter=10000))
     ])),
     ('rf', Pipeline([
-        ('pre', preprocessor), 
+        ('pre', preprocessor),
         ('clf', RandomForestClassifier(n_estimators=200, random_state=42, n_jobs=-1))
     ])),
     ('lgb', Pipeline([
-        ('pre', preprocessor), 
-        ('clf', lgb.LGBMClassifier(n_estimators=300, learning_rate=0.05, min_child_samples=10, 
-                                    verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True))
+        ('pre', preprocessor),
+        ('clf', lgb.LGBMClassifier(n_estimators=300, learning_rate=0.05, min_child_samples=10,
+                                   verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True))
     ]))
 ]
 
@@ -157,6 +155,7 @@ scoring = ['accuracy', 'precision', 'recall', 'f1', 'roc_auc']
 results = []
 
 print('\nEvaluating models with 5-fold cross-validation...\n')
+
 # Run CV manually to show progress bars per model and per fold
 for name, mdl in models.items():
     print(f'Evaluating {name}...')
@@ -165,21 +164,21 @@ for name, mdl in models.items():
     recalls = []
     f1s = []
     aucs = []
-
+    
     with tqdm(total=cv.get_n_splits(), desc=f'{name} folds', unit='fold') as pbar_folds:
         for fold_idx, (train_idx, test_idx) in enumerate(cv.split(X, y)):
             est = clone(mdl)
             X_tr, X_val = X[train_idx], X[test_idx]
             y_tr, y_val = y[train_idx], y[test_idx]
-
+            
             # find the concrete classifier object (pipeline final estimator or estimator itself)
             clf = est
             if hasattr(est, 'named_steps') and 'clf' in getattr(est, 'named_steps'):
                 clf = est.named_steps['clf']
-
+            
             fit_kwargs = {}
             tq = None
-
+            
             # LightGBM sklearn wrapper supports callbacks via fit params (use 'clf__callbacks' for Pipeline)
             if isinstance(clf, lgb.LGBMClassifier):
                 n_rounds = clf.get_params().get('n_estimators', None)
@@ -191,7 +190,7 @@ for name, mdl in models.items():
                         except Exception:
                             pass
                     fit_kwargs['clf__callbacks'] = [_lgb_tqdm_callback]
-
+            
             # XGBoost sklearn wrapper callbacks
             elif isinstance(clf, xgb.XGBClassifier):
                 n_rounds = clf.get_params().get('n_estimators', None)
@@ -207,7 +206,7 @@ for name, mdl in models.items():
                                 pass
                             return False
                     fit_kwargs['clf__callbacks'] = [ _XGBTqdm(tq) ]
-
+            
             # Fit estimator; Pipeline expects fitted params prefixed with step name (clf__...)
             try:
                 est.fit(X_tr, y_tr, **fit_kwargs)
@@ -225,13 +224,13 @@ for name, mdl in models.items():
                 else:
                     # unknown TypeError, re-raise
                     raise
-
+            
             if tq is not None:
                 try:
                     tq.close()
                 except Exception:
                     pass
-
+            
             # Predictions and metrics
             if hasattr(est, 'predict_proba'):
                 y_pred = est.predict(X_val)
@@ -249,7 +248,7 @@ for name, mdl in models.items():
                     y_prob = est.decision_function(X_val)
                 else:
                     y_prob = y_pred
-
+            
             accs.append(metrics.accuracy_score(y_val, y_pred))
             precs.append(metrics.precision_score(y_val, y_pred, zero_division=0))
             recalls.append(metrics.recall_score(y_val, y_pred, zero_division=0))
@@ -258,9 +257,9 @@ for name, mdl in models.items():
                 aucs.append(metrics.roc_auc_score(y_val, y_prob))
             except Exception:
                 aucs.append(0.0)
-
+            
             pbar_folds.update(1)
-
+    
     row = {
         'model': name,
         'accuracy_mean': np.mean(accs),
@@ -276,23 +275,37 @@ for name, mdl in models.items():
 # Save report
 df_report = pd.DataFrame(results).sort_values('roc_auc_mean', ascending=False)
 df_report.to_csv(REPORT_CSV, index=False)
+
 print('\n' + '='*70)
 print('MODEL COMPARISON RESULTS (sorted by ROC-AUC)')
 print('='*70)
 print(df_report.to_string(index=False))
 print('='*70)
 
-# Fit best model on full training data and save
+# Train all models on full dataset and save them
+print(f"\nTraining all models on full dataset and saving...")
+trained_models = {}
+
+for name, mdl in models.items():
+    print(f"Training {name} on full dataset...")
+    mdl_clone = clone(mdl)
+    mdl_clone.fit(X, y)
+    trained_models[name] = mdl_clone
+    
+    # Save each model
+    model_path = os.path.join(MODEL_DIR, f'{name}.joblib')
+    print(f"Saving {name} to {model_path}...")
+    joblib.dump(mdl_clone, model_path)
+    print(f'✓ {name} saved successfully!')
+
+# Identify and save the best model separately with _best suffix
 best_name = df_report.iloc[0]['model']
-best_model = models[best_name]
 best_auc = df_report.iloc[0]['roc_auc_mean']
 
 print(f"\n✓ Best model: {best_name} (AUC: {best_auc:.4f})")
-print(f"Training {best_name} on full dataset...")
-best_model.fit(X, y)
+best_model_path = os.path.join(MODEL_DIR, f'{best_name}_best.joblib')
+print(f"Saving best model to {best_model_path}...")
+joblib.dump(trained_models[best_name], best_model_path)
+print('✓ Best model saved successfully!')
 
-model_path = os.path.join(MODEL_DIR, f'{best_name}_best.joblib')
-print(f"Saving model to {model_path}...")
-joblib.dump(best_model, model_path)
-print('✓ Model saved successfully!')
 print('\nDone! You can now run make_submission_best.py to generate predictions.')
