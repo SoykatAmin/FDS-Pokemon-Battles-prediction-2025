@@ -32,11 +32,17 @@ License: MIT
 ```
 python train_compare_models.py
 ```
-### Step 2: Generate submission with the best model
+### Step 2: Generate list of top features
 
 ```
-python make_submission_best.py
+python evaluate_top_features.py
 ```
+### Step 3: Generate submission 
+
+```
+python make_submission_top_features.py --model-path models/*.joblib
+```
+
 
 When you run train_compare_models.py, it evaluates all six models and saves only the best one:​
 
