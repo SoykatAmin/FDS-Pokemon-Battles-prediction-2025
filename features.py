@@ -100,6 +100,51 @@ def create_simple_features(data):
             features['lead_p1_faster'] = int(p1_spe > p2_spe)
 
         # --- Live battle / timeline features ---
+        # --- Additional matchup features: team offensive advantage and lead defensive vulnerability ---
+        # Stat differentials for P1 lead vs P2 lead are already computed above (e.g., base_hp_diff etc.).
+        # Compute P1 team offensive advantage against P2's lead: for each P1 team member,
+        # take the maximum effectiveness of that member's types against the P2 lead's types,
+        # then aggregate across the team (mean/sum/std).
+        p1_team_off_adv = []
+        if p1_team and p2_lead:
+            p2_lead_types = [t.lower() for t in p2_lead.get('types', []) if isinstance(t, str)]
+            for p in p1_team:
+                p_types = [t.lower() for t in p.get('types', []) if isinstance(t, str)]
+                if not p_types:
+                    # default to neutral
+                    p1_team_off_adv.append(1.0)
+                    continue
+                # for each of this pokemon's types, compute effectiveness vs p2_lead_types and take max
+                per_type_mults = [average_type_multiplier([pt], p2_lead_types) for pt in p_types]
+                p1_team_off_adv.append(float(np.max(per_type_mults)) if per_type_mults else 1.0)
+        if p1_team_off_adv:
+            features['p1_team_off_adv_mean'] = float(np.mean(p1_team_off_adv))
+            features['p1_team_off_adv_sum'] = float(np.sum(p1_team_off_adv))
+            features['p1_team_off_adv_std'] = float(np.std(p1_team_off_adv))
+        else:
+            features['p1_team_off_adv_mean'] = 1.0
+            features['p1_team_off_adv_sum'] = 0.0
+            features['p1_team_off_adv_std'] = 0.0
+
+        # Defensive vulnerability: how vulnerable is P1's lead to P2 lead's potential move types
+        # We'll compute average and max multiplier where attacker types are P2 lead's types and
+        # defender types are P1 lead's types.
+        if p1_team and p2_lead:
+            p1_lead_types = [t.lower() for t in p1_team[0].get('types', []) if isinstance(t, str)]
+            p2_lead_types = [t.lower() for t in p2_lead.get('types', []) if isinstance(t, str)]
+            vuln_vals = []
+            for atk in p2_lead_types or []:
+                vuln_vals.append(float(average_type_multiplier([atk], p1_lead_types)))
+            if vuln_vals:
+                features['p1_lead_def_vuln_avg'] = float(np.mean(vuln_vals))
+                features['p1_lead_def_vuln_max'] = float(np.max(vuln_vals))
+            else:
+                features['p1_lead_def_vuln_avg'] = 1.0
+                features['p1_lead_def_vuln_max'] = 1.0
+        else:
+            features['p1_lead_def_vuln_avg'] = 1.0
+            features['p1_lead_def_vuln_max'] = 1.0
+
         timeline = battle.get('battle_timeline', []) or []
 
         # Ensure we have P2 full team if present
@@ -126,6 +171,17 @@ def create_simple_features(data):
         # Collect hp_pct lists per player across turns
         p1_hp_by_turn = {}
         p2_hp_by_turn = {}
+
+        # Record active Pokémon names and statuses per turn for switches and final-status features
+        p1_name_by_turn = {}
+        p2_name_by_turn = {}
+        p1_status_by_turn = {}
+        p2_status_by_turn = {}
+
+        # Collect boost stages per player across turns (for stat-boost-differentials)
+        boost_stages = ['atk', 'def', 'spa', 'spd', 'spe', 'accuracy', 'evasion']
+        p1_boost_by_turn = {}
+        p2_boost_by_turn = {}
 
         # Status counters per known status
         known_statuses = ['par', 'brn', 'psn', 'tox', 'frz', 'slp', 'confusion', 'nostatus']
@@ -187,6 +243,11 @@ def create_simple_features(data):
                     p1_fainted.add(p1_name)
                 if p2_hp <= 0 and p2_name:
                     p2_fainted.add(p2_name)
+                # record active names and statuses for this turn
+                p1_name_by_turn[t] = p1_name
+                p2_name_by_turn[t] = p2_name
+                p1_status_by_turn[t] = p1_status
+                p2_status_by_turn[t] = p2_status
 
                 # moves effectiveness
                 p1_move = entry.get('p1_move_details') or {}
@@ -241,6 +302,31 @@ def create_simple_features(data):
                     else:
                         cum['p2_normal'] += 1
 
+                # --- Stat boosts: record active boosts for each stage (if available) ---
+                p1_boosts = entry.get('p1_pokemon_state', {}).get('boosts', {}) or {}
+                p2_boosts = entry.get('p2_pokemon_state', {}).get('boosts', {}) or {}
+                for stage in boost_stages:
+                    try:
+                        b1 = int(p1_boosts.get(stage, 0) or 0)
+                    except Exception:
+                        try:
+                            b1 = int(float(p1_boosts.get(stage, 0)))
+                        except Exception:
+                            b1 = 0
+                    try:
+                        b2 = int(p2_boosts.get(stage, 0) or 0)
+                    except Exception:
+                        try:
+                            b2 = int(float(p2_boosts.get(stage, 0)))
+                        except Exception:
+                            b2 = 0
+                    p1_boost_by_turn[t] = p1_boost_by_turn.get(t, {})
+                    p2_boost_by_turn[t] = p2_boost_by_turn.get(t, {})
+                    p1_boost_by_turn[t] = p1_boost_by_turn[t] if isinstance(p1_boost_by_turn[t], dict) else {}
+                    p2_boost_by_turn[t] = p2_boost_by_turn[t] if isinstance(p2_boost_by_turn[t], dict) else {}
+                    p1_boost_by_turn[t][stage] = b1
+                    p2_boost_by_turn[t][stage] = b2
+
             else:
                 # no entry this turn: carry previous hp if available
                 prev_t = max([k for k in p1_hp_by_turn.keys() if k < t], default=None)
@@ -254,9 +340,41 @@ def create_simple_features(data):
                 else:
                     p2_hp_by_turn[t] = 0.0
 
+                # carry forward last-known names and statuses when missing
+                prev_name_t = max([k for k in p1_name_by_turn.keys() if k < t], default=None)
+                prev_name_t2 = max([k for k in p2_name_by_turn.keys() if k < t], default=None)
+                p1_name_by_turn[t] = p1_name_by_turn.get(prev_name_t, '') if prev_name_t is not None else ''
+                p2_name_by_turn[t] = p2_name_by_turn.get(prev_name_t2, '') if prev_name_t2 is not None else ''
+                prev_status_t = max([k for k in p1_status_by_turn.keys() if k < t], default=None)
+                prev_status_t2 = max([k for k in p2_status_by_turn.keys() if k < t], default=None)
+                p1_status_by_turn[t] = p1_status_by_turn.get(prev_status_t, 'nostatus') if prev_status_t is not None else 'nostatus'
+                p2_status_by_turn[t] = p2_status_by_turn.get(prev_status_t2, 'nostatus') if prev_status_t2 is not None else 'nostatus'
+
+                # carry previous boost values for each stage when turn missing
+                prev_b_t = max([k for k in p1_boost_by_turn.keys() if k < t], default=None)
+                prev_b_t2 = max([k for k in p2_boost_by_turn.keys() if k < t], default=None)
+                for stage in boost_stages:
+                    if prev_b_t is not None and isinstance(p1_boost_by_turn.get(prev_b_t), dict):
+                        prev_b1 = p1_boost_by_turn[prev_b_t].get(stage, 0)
+                    else:
+                        prev_b1 = 0
+                    if prev_b_t2 is not None and isinstance(p2_boost_by_turn.get(prev_b_t2), dict):
+                        prev_b2 = p2_boost_by_turn[prev_b_t2].get(stage, 0)
+                    else:
+                        prev_b2 = 0
+                    p1_boost_by_turn[t] = p1_boost_by_turn.get(t, {})
+                    p2_boost_by_turn[t] = p2_boost_by_turn.get(t, {})
+                    p1_boost_by_turn[t][stage] = prev_b1
+                    p2_boost_by_turn[t][stage] = prev_b2
+
             # Now set per-turn features (cumulative up to this turn for move counts and faint differential)
             features[f'hp_adv_turn_{t}'] = float(p1_hp_by_turn.get(t, 0.0) - p2_hp_by_turn.get(t, 0.0))
             features[f'fainted_diff_turn_{t}'] = int(len(p1_fainted) - len(p2_fainted))
+            # set boost differential features for each stage
+            for stage in boost_stages:
+                b1 = p1_boost_by_turn.get(t, {}).get(stage, 0) if isinstance(p1_boost_by_turn.get(t, {}), dict) else 0
+                b2 = p2_boost_by_turn.get(t, {}).get(stage, 0) if isinstance(p2_boost_by_turn.get(t, {}), dict) else 0
+                features[f'boost_diff_{stage}_turn_{t}'] = int(b1 - b2)
             # cumulative move effectiveness counts up to turn t
             features[f'p1_moves_super_up_to_{t}'] = cum['p1_super']
             features[f'p1_moves_normal_up_to_{t}'] = cum['p1_normal']
@@ -287,6 +405,101 @@ def create_simple_features(data):
         features['p2_hp_slope'] = p2_slope
         features['p2_hp_total_loss'] = p2_total_loss
         features['p2_hp_avg'] = p2_avg
+
+        # --- Final-state features (at last recorded turn, default turn = max_turns) ---
+        last_turn = max_turns
+        # final hp values for each player
+        p1_final_hp = float(p1_hp_by_turn.get(last_turn, p1_hp_by_turn.get(max(p1_hp_by_turn.keys(), default=last_turn), 0.0)))
+        p2_final_hp = float(p2_hp_by_turn.get(last_turn, p2_hp_by_turn.get(max(p2_hp_by_turn.keys(), default=last_turn), 0.0)))
+        features['p1_final_hp_pct'] = p1_final_hp
+        features['p2_final_hp_pct'] = p2_final_hp
+        features['final_hp_diff'] = float(p1_final_hp - p2_final_hp)
+
+        # Fainted counts and difference
+        features['p1_fainted_count'] = int(len(p1_fainted))
+        features['p2_fainted_count'] = int(len(p2_fainted))
+        features['fainted_count_diff'] = int(len(p1_fainted) - len(p2_fainted))
+
+        # Final active statuses (binary) for known statuses
+        for s in ['par', 'brn', 'psn', 'tox', 'frz', 'slp', 'confusion', 'nostatus']:
+            p1_final_status = (p1_status_by_turn.get(last_turn) or p1_status_by_turn.get(max(p1_status_by_turn.keys(), default=last_turn), 'nostatus')).lower()
+            p2_final_status = (p2_status_by_turn.get(last_turn) or p2_status_by_turn.get(max(p2_status_by_turn.keys(), default=last_turn), 'nostatus')).lower()
+            features[f'p1_final_status_{s}'] = int(p1_final_status == s)
+            features[f'p2_final_status_{s}'] = int(p2_final_status == s)
+
+        # Stat boost sums at final active (sum of boost stages)
+        p1_final_boosts = p1_boost_by_turn.get(last_turn) or p1_boost_by_turn.get(max(p1_boost_by_turn.keys(), default=last_turn), {})
+        p2_final_boosts = p2_boost_by_turn.get(last_turn) or p2_boost_by_turn.get(max(p2_boost_by_turn.keys(), default=last_turn), {})
+        p1_final_boost_sum = int(sum([int(v) for v in (p1_final_boosts.values() if isinstance(p1_final_boosts, dict) else [])]))
+        p2_final_boost_sum = int(sum([int(v) for v in (p2_final_boosts.values() if isinstance(p2_final_boosts, dict) else [])]))
+        features['p1_final_boost_sum'] = p1_final_boost_sum
+        features['p2_final_boost_sum'] = p2_final_boost_sum
+        features['final_boost_sum_diff'] = int(p1_final_boost_sum - p2_final_boost_sum)
+
+        # --- Aggregated features over turns ---
+        # Average HP already computed as p1_hp_avg/p2_hp_avg
+
+        # Total damage dealt approximated: sum of positive drops in opponent hp_pct across consecutive turns
+        def total_damage_to(opponent_hp_by_turn):
+            turns = sorted(opponent_hp_by_turn.keys())
+            if not turns:
+                return 0.0
+            dmg = 0.0
+            prev = opponent_hp_by_turn[turns[0]]
+            for tt in turns[1:]:
+                cur = opponent_hp_by_turn.get(tt, prev)
+                # positive drop in hp_pct (prev - cur)
+                delta = float(prev - cur)
+                if delta > 0:
+                    dmg += delta
+                prev = cur
+            return float(dmg)
+
+        features['p1_total_damage_dealt_est'] = total_damage_to(p2_hp_by_turn)
+        features['p2_total_damage_dealt_est'] = total_damage_to(p1_hp_by_turn)
+
+        # Number of switches: count changes in active pokemon name across turns
+        def count_switches(name_by_turn):
+            turns = sorted(name_by_turn.keys())
+            if not turns:
+                return 0
+            switches = 0
+            prev = name_by_turn.get(turns[0], '')
+            for tt in turns[1:]:
+                cur = name_by_turn.get(tt, prev)
+                if cur != prev and cur != '' and prev != '':
+                    switches += 1
+                prev = cur
+            return int(switches)
+
+        features['p1_switches'] = count_switches(p1_name_by_turn)
+        features['p2_switches'] = count_switches(p2_name_by_turn)
+
+        # Move effectiveness totals (we have cumulative per-turn values; use final cum values)
+        features['p1_moves_super_total'] = int(cum.get('p1_super', 0))
+        features['p1_moves_normal_total'] = int(cum.get('p1_normal', 0))
+        features['p1_moves_notvery_total'] = int(cum.get('p1_notvery', 0))
+        features['p2_moves_super_total'] = int(cum.get('p2_super', 0))
+        features['p2_moves_normal_total'] = int(cum.get('p2_normal', 0))
+        features['p2_moves_notvery_total'] = int(cum.get('p2_notvery', 0))
+
+        # Status infliction counts: count transitions where opponent status changes to a non-'nostatus' value
+        def count_inflictions(status_by_turn):
+            turns = sorted(status_by_turn.keys())
+            if not turns:
+                return 0
+            inf = 0
+            prev = status_by_turn.get(turns[0], 'nostatus')
+            for tt in turns[1:]:
+                cur = status_by_turn.get(tt, prev)
+                if cur != prev and cur != 'nostatus':
+                    inf += 1
+                prev = cur
+            return int(inf)
+
+        # p1_inflicts = times p2 status changed (inflicted by p1)
+        features['p1_status_inflictions'] = count_inflictions(p2_status_by_turn)
+        features['p2_status_inflictions'] = count_inflictions(p1_status_by_turn)
 
         features['battle_id'] = battle.get('battle_id')
         if 'player_won' in battle:
