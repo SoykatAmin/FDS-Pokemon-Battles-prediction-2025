@@ -168,7 +168,22 @@ for name, mdl in models.items():
                     fit_kwargs['clf__callbacks'] = [ _XGBTqdm(tq) ]
 
             # Fit estimator; Pipeline expects fitted params prefixed with step name (clf__...)
-            est.fit(X_tr, y_tr, **fit_kwargs)
+            try:
+                est.fit(X_tr, y_tr, **fit_kwargs)
+            except TypeError as e:
+                msg = str(e)
+                # Some xgboost sklearn wrappers (older versions) don't accept callbacks in fit()
+                if 'callbacks' in msg or 'callback' in msg:
+                    # Retry without callbacks (remove clf__callbacks) so training continues
+                    fit_kwargs.pop('clf__callbacks', None)
+                    try:
+                        est.fit(X_tr, y_tr, **fit_kwargs)
+                    except Exception:
+                        # final fallback: plain fit without any kwargs
+                        est.fit(X_tr, y_tr)
+                else:
+                    # unknown TypeError, re-raise
+                    raise
 
             if tq is not None:
                 try:
