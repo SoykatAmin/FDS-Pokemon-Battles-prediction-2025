@@ -93,18 +93,19 @@ models = {
     ]),
     'lgb': Pipeline([
         ('pre', preprocessor),
-        ('clf', lgb.LGBMClassifier(n_estimators=500, learning_rate=0.05, min_child_samples=10,
+        ('clf', lgb.LGBMClassifier(n_estimators=400, learning_rate=0.03, min_child_samples=20,
                                    verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
-                                   reg_alpha=0.1, reg_lambda=0.1, min_split_gain=0.0))
+                                   reg_alpha=0.5, reg_lambda=1.0, min_split_gain=0.0,
+                                   subsample=0.8, colsample_bytree=0.8, bagging_fraction=0.8, bagging_freq=5))
     ])
 }
 
 # Add XGBoost
 models['xgb'] = Pipeline([
     ('pre', preprocessor),
-    ('clf', xgb.XGBClassifier(n_estimators=300, learning_rate=0.05, eval_metric='logloss',
+    ('clf', xgb.XGBClassifier(n_estimators=300, learning_rate=0.03, eval_metric='logloss',
                               verbosity=0, random_state=42, n_jobs=4,
-                              reg_alpha=0.5, reg_lambda=1.0, subsample=0.8, colsample_bytree=0.8))
+                              reg_alpha=1.0, reg_lambda=1.5, subsample=0.8, colsample_bytree=0.8))
 ])
 
 # Stacking ensemble
@@ -121,15 +122,16 @@ stack_estimators = [
     ])),
     ('lgb', Pipeline([
         ('pre', preprocessor),
-        ('clf', lgb.LGBMClassifier(n_estimators=300, learning_rate=0.05, min_child_samples=10,
+        ('clf', lgb.LGBMClassifier(n_estimators=300, learning_rate=0.03, min_child_samples=20,
                                    verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
-                                   reg_alpha=0.1, reg_lambda=0.1))
+                                   reg_alpha=0.5, reg_lambda=1.0, subsample=0.8, colsample_bytree=0.8,
+                                   bagging_fraction=0.8, bagging_freq=5))
     ]))
 ]
 
 stack_clf = StackingClassifier(
     estimators=stack_estimators,
-    final_estimator=LogisticRegression(random_state=42, max_iter=10000),
+    final_estimator=LogisticRegression(random_state=42, C=0.1, penalty='l2', solver='saga', max_iter=10000),
     cv=3,
     n_jobs=4,
     passthrough=False
@@ -148,9 +150,10 @@ voting_estimators = [
     ])),
     ('lgb', Pipeline([
         ('pre', preprocessor),
-        ('clf', lgb.LGBMClassifier(n_estimators=300, learning_rate=0.05, min_child_samples=10,
+        ('clf', lgb.LGBMClassifier(n_estimators=300, learning_rate=0.03, min_child_samples=20,
                                    verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
-                                   reg_alpha=0.1, reg_lambda=0.1))
+                                   reg_alpha=0.5, reg_lambda=1.0, subsample=0.8, colsample_bytree=0.8,
+                                   bagging_fraction=0.8, bagging_freq=5))
     ]))
 ]
 
