@@ -87,12 +87,15 @@ models = {
     ]),
     'rf': Pipeline([
         ('pre', preprocessor),
-        ('clf', RandomForestClassifier(n_estimators=200, random_state=42, n_jobs=-1))
+        ('clf', RandomForestClassifier(n_estimators=200, random_state=42, n_jobs=-1,
+                                       max_depth=10, min_samples_split=8, min_samples_leaf=4,
+                                       max_features='sqrt', oob_score=False))
     ]),
     'lgb': Pipeline([
         ('pre', preprocessor),
         ('clf', lgb.LGBMClassifier(n_estimators=500, learning_rate=0.05, min_child_samples=10,
-                                   verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True))
+                                   verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
+                                   reg_alpha=0.1, reg_lambda=0.1, min_split_gain=0.0))
     ])
 }
 
@@ -100,7 +103,8 @@ models = {
 models['xgb'] = Pipeline([
     ('pre', preprocessor),
     ('clf', xgb.XGBClassifier(n_estimators=300, learning_rate=0.05, eval_metric='logloss',
-                              verbosity=0, random_state=42, n_jobs=4))
+                              verbosity=0, random_state=42, n_jobs=4,
+                              reg_alpha=0.5, reg_lambda=1.0, subsample=0.8, colsample_bytree=0.8))
 ])
 
 # Stacking ensemble
@@ -111,12 +115,15 @@ stack_estimators = [
     ])),
     ('rf', Pipeline([
         ('pre', preprocessor),
-        ('clf', RandomForestClassifier(n_estimators=200, random_state=42, n_jobs=-1))
+        ('clf', RandomForestClassifier(n_estimators=200, random_state=42, n_jobs=-1,
+                                       max_depth=10, min_samples_split=8, min_samples_leaf=4,
+                                       max_features='sqrt', oob_score=False))
     ])),
     ('lgb', Pipeline([
         ('pre', preprocessor),
         ('clf', lgb.LGBMClassifier(n_estimators=300, learning_rate=0.05, min_child_samples=10,
-                                   verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True))
+                                   verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
+                                   reg_alpha=0.1, reg_lambda=0.1))
     ]))
 ]
 
@@ -142,7 +149,8 @@ voting_estimators = [
     ('lgb', Pipeline([
         ('pre', preprocessor),
         ('clf', lgb.LGBMClassifier(n_estimators=300, learning_rate=0.05, min_child_samples=10,
-                                   verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True))
+                                   verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
+                                   reg_alpha=0.1, reg_lambda=0.1))
     ]))
 ]
 
@@ -204,37 +212,110 @@ for name, mdl in models.items():
                                 pass
                             return False
                     fit_kwargs['clf__callbacks'] = [ _XGBTqdm(tq) ]
-            try:
-                est.fit(X_tr, y_tr, **fit_kwargs)
-            except TypeError as e:
-                msg = str(e)
-                if 'callbacks' in msg or 'callback' in msg:
-                    fit_kwargs.pop('clf__callbacks', None)
+            # Fit the estimator. For boosting models we try to enable early stopping
+            # by fitting the preprocessor separately and calling the underlying
+            # classifier.fit with eval_set and early_stopping_rounds. If that fails
+            # we gracefully fall back to fitting the Pipeline as before.
+            est_used = None
+            if isinstance(clf, (lgb.LGBMClassifier, xgb.XGBClassifier)) and hasattr(est, 'named_steps'):
+                # prepare preprocessor and transformed datasets
+                pre = est.named_steps.get('pre', None)
+                try:
+                    pre_fitted = clone(pre)
+                    pre_fitted.fit(X_tr)
+                    X_tr_t = pre_fitted.transform(X_tr)
+                    X_val_t = pre_fitted.transform(X_val)
+                except Exception:
+                    # if anything goes wrong, fallback to using raw arrays
+                    pre_fitted = pre
+                    X_tr_t = X_tr
+                    X_val_t = X_val
+
+                clf_orig = est.named_steps.get('clf', clf)
+                clf_fitted = clone(clf_orig)
+
+                # extract callbacks passed via pipeline-style kwargs
+                callbacks = fit_kwargs.pop('clf__callbacks', None)
+                early_rounds = 50
+                try:
+                    # Try direct classifier.fit with eval_set and early stopping
+                    if isinstance(clf_fitted, lgb.LGBMClassifier):
+                        if callbacks:
+                            clf_fitted.fit(X_tr_t, y_tr, eval_set=[(X_val_t, y_val)], early_stopping_rounds=early_rounds, callbacks=callbacks)
+                        else:
+                            clf_fitted.fit(X_tr_t, y_tr, eval_set=[(X_val_t, y_val)], early_stopping_rounds=early_rounds)
+                    else:  # xgb.XGBClassifier
+                        if callbacks:
+                            clf_fitted.fit(X_tr_t, y_tr, eval_set=[(X_val_t, y_val)], early_stopping_rounds=early_rounds, callbacks=callbacks, verbose=False)
+                        else:
+                            clf_fitted.fit(X_tr_t, y_tr, eval_set=[(X_val_t, y_val)], early_stopping_rounds=early_rounds, verbose=False)
+
+                    # rebuild a fitted pipeline so downstream code can call predict/predict_proba
+                    est_used = Pipeline([('pre', pre_fitted), ('clf', clf_fitted)])
+                except TypeError as e:
+                    # classifier wrapper didn't accept some args — fall back to pipeline.fit with or without callbacks
+                    if callbacks:
+                        fit_kwargs['clf__callbacks'] = callbacks
                     try:
                         est.fit(X_tr, y_tr, **fit_kwargs)
-                    except Exception:
+                        est_used = est
+                    except TypeError as e2:
+                        msg = str(e2)
+                        if 'callbacks' in msg or 'callback' in msg:
+                            fit_kwargs.pop('clf__callbacks', None)
+                            try:
+                                est.fit(X_tr, y_tr, **fit_kwargs)
+                                est_used = est
+                            except Exception:
+                                est.fit(X_tr, y_tr)
+                                est_used = est
+                        else:
+                            raise
+                except Exception:
+                    # any other error — fallback to pipeline.fit
+                    try:
                         est.fit(X_tr, y_tr)
-                else:
-                    raise
+                        est_used = est
+                    except Exception:
+                        raise
+            else:
+                # Non-boosting estimators: fit the pipeline as usual, handling callbacks fallback
+                try:
+                    est.fit(X_tr, y_tr, **fit_kwargs)
+                    est_used = est
+                except TypeError as e:
+                    msg = str(e)
+                    if 'callbacks' in msg or 'callback' in msg:
+                        fit_kwargs.pop('clf__callbacks', None)
+                        try:
+                            est.fit(X_tr, y_tr, **fit_kwargs)
+                            est_used = est
+                        except Exception:
+                            est.fit(X_tr, y_tr)
+                            est_used = est
+                    else:
+                        raise
             if tq is not None:
                 try:
                     tq.close()
                 except Exception:
                     pass
+            # Use the estimator that was actually fitted (might be a rebuilt pipeline for boosters)
+            est_for_preds = est_used if est_used is not None else est
             # Validation predictions and metrics
-            if hasattr(est, 'predict_proba'):
-                y_pred = est.predict(X_val)
+            if hasattr(est_for_preds, 'predict_proba'):
+                y_pred = est_for_preds.predict(X_val)
                 try:
-                    y_prob = est.predict_proba(X_val)[:, 1]
+                    y_prob = est_for_preds.predict_proba(X_val)[:, 1]
                 except Exception:
-                    if hasattr(est, 'decision_function'):
-                        y_prob = est.decision_function(X_val)
+                    if hasattr(est_for_preds, 'decision_function'):
+                        y_prob = est_for_preds.decision_function(X_val)
                     else:
                         y_prob = y_pred
             else:
-                y_pred = est.predict(X_val)
-                if hasattr(est, 'decision_function'):
-                    y_prob = est.decision_function(X_val)
+                y_pred = est_for_preds.predict(X_val)
+                if hasattr(est_for_preds, 'decision_function'):
+                    y_prob = est_for_preds.decision_function(X_val)
                 else:
                     y_prob = y_pred
             accs.append(metrics.accuracy_score(y_val, y_pred))
@@ -246,12 +327,12 @@ for name, mdl in models.items():
             except Exception:
                 aucs.append(0.0)
             # Training predictions and metrics
-            y_pred_train = est.predict(X_tr)
+            y_pred_train = est_for_preds.predict(X_tr)
             try:
-                y_prob_train = est.predict_proba(X_tr)[:, 1]
+                y_prob_train = est_for_preds.predict_proba(X_tr)[:, 1]
             except Exception:
-                if hasattr(est, 'decision_function'):
-                    y_prob_train = est.decision_function(X_tr)
+                if hasattr(est_for_preds, 'decision_function'):
+                    y_prob_train = est_for_preds.decision_function(X_tr)
                 else:
                     y_prob_train = y_pred_train
             train_accs.append(metrics.accuracy_score(y_tr, y_pred_train))

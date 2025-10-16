@@ -63,7 +63,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--train-path', default=os.path.join('dataset', 'train.jsonl'))
     parser.add_argument('--method', choices=['rf', 'permutation', 'rfe'], default='rf')
-    parser.add_argument('--top', type=int, default=400, help='How many top features to print')
+    parser.add_argument('--top', type=int, default=800, help='How many top features to print')
     parser.add_argument('--n-repeats', type=int, default=30, help='Permutation importance repeats')
     parser.add_argument('--n-features', type=int, default=20, help='Number of features to select with RFE')
     parser.add_argument('--output', default=os.path.join('reports', 'feature_importances.csv'))
