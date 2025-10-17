@@ -15,3 +15,4 @@ starter-notebook.ipynb
 dataset/
 tuning/
 submission*.csv
+catboost_info/

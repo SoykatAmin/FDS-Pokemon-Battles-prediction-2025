@@ -11,12 +11,13 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.ensemble import StackingClassifier, VotingClassifier
 import lightgbm as lgb
 import xgboost as xgb
+from catboost import CatBoostClassifier
 from tqdm import tqdm
 from sklearn.base import clone
 from sklearn import metrics
 import argparse
 from load_data import load_train_data
-from features import create_simple_features
+from features import create_simple_features, add_interaction_features
 
 # Paths
 TRAIN_PATH = os.path.join('dataset', 'train.jsonl')
@@ -29,11 +30,18 @@ os.makedirs(MODEL_DIR, exist_ok=True)
 train_data = load_train_data(TRAIN_PATH)
 parser = argparse.ArgumentParser(description='Train and compare models. Use --top-k N to train on top N features (requires reports/feature_importances.csv). Use 0 for all features (default).')
 parser.add_argument('--top-k', type=int, default=0, help='Number of top features to use (0 = all)')
+parser.add_argument('--no-interactions', action='store_true', help='Disable interaction features')
 args = parser.parse_args()
 
 # Feature extraction
 print('Creating features...')
 train_df = create_simple_features(train_data)
+
+# Add interaction features
+if not args.no_interactions:
+    train_df = add_interaction_features(train_df)
+else:
+    print('Skipping interaction features (--no-interactions flag set)')
 
 # all available features in dataframe
 all_features = [c for c in train_df.columns if c not in ['battle_id', 'player_won']]
@@ -87,28 +95,39 @@ models = {
     ]),
     'rf': Pipeline([
         ('pre', preprocessor),
-        ('clf', RandomForestClassifier(n_estimators=200, random_state=42, n_jobs=-1,
-                                       max_depth=10, min_samples_split=8, min_samples_leaf=4,
-                                       max_features='sqrt', oob_score=False))
+        ('clf', RandomForestClassifier(n_estimators=300, random_state=42, n_jobs=-1,
+                                       max_depth=10, min_samples_split=20, min_samples_leaf=6,
+                                       max_features='sqrt'))
     ]),
     'lgb': Pipeline([
         ('pre', preprocessor),
-        ('clf', lgb.LGBMClassifier(n_estimators=400, learning_rate=0.03, min_child_samples=20,
+        ('clf', lgb.LGBMClassifier(n_estimators=700, learning_rate=0.05, min_child_samples=25,
                                    verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
-                                   reg_alpha=0.5, reg_lambda=1.0, min_split_gain=0.0,
-                                   subsample=0.8, colsample_bytree=0.8, bagging_fraction=0.8, bagging_freq=5))
+                                   reg_alpha=1.5, reg_lambda=2.0, min_split_gain=0.02,
+                                   subsample=0.75, colsample_bytree=0.6, num_leaves=25, max_depth=5,
+                                   bagging_fraction=0.75, bagging_freq=5))
     ])
 }
 
-# Add XGBoost
+# Add XGBoost - Tuned parameters
 models['xgb'] = Pipeline([
     ('pre', preprocessor),
-    ('clf', xgb.XGBClassifier(n_estimators=300, learning_rate=0.03, eval_metric='logloss',
+    ('clf', xgb.XGBClassifier(n_estimators=400, learning_rate=0.05, eval_metric='logloss',
                               verbosity=0, random_state=42, n_jobs=4,
-                              reg_alpha=1.0, reg_lambda=1.5, subsample=0.8, colsample_bytree=0.8))
+                              reg_alpha=1.0, reg_lambda=2.5, subsample=0.65, colsample_bytree=0.7,
+                              max_depth=5, min_child_weight=14, gamma=0.05))
 ])
 
-# Stacking ensemble
+# Add CatBoost - Tuned parameters (BEST PERFORMER)
+models['catboost'] = Pipeline([
+    ('pre', preprocessor),
+    ('clf', CatBoostClassifier(iterations=600, learning_rate=0.04, depth=6,
+                               random_state=42, verbose=0, thread_count=4,
+                               l2_leaf_reg=2.0, bagging_temperature=1.5,
+                               random_strength=1.5))
+])
+
+# Stacking ensemble - Tuned parameters
 stack_estimators = [
     ('logreg', Pipeline([
         ('pre', preprocessor),
@@ -116,16 +135,24 @@ stack_estimators = [
     ])),
     ('rf', Pipeline([
         ('pre', preprocessor),
-        ('clf', RandomForestClassifier(n_estimators=200, random_state=42, n_jobs=-1,
-                                       max_depth=10, min_samples_split=8, min_samples_leaf=4,
-                                       max_features='sqrt', oob_score=False))
+        ('clf', RandomForestClassifier(n_estimators=300, random_state=42, n_jobs=-1,
+                                       max_depth=10, min_samples_split=20, min_samples_leaf=6,
+                                       max_features='sqrt'))
     ])),
     ('lgb', Pipeline([
         ('pre', preprocessor),
-        ('clf', lgb.LGBMClassifier(n_estimators=300, learning_rate=0.03, min_child_samples=20,
+        ('clf', lgb.LGBMClassifier(n_estimators=700, learning_rate=0.05, min_child_samples=25,
                                    verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
-                                   reg_alpha=0.5, reg_lambda=1.0, subsample=0.8, colsample_bytree=0.8,
-                                   bagging_fraction=0.8, bagging_freq=5))
+                                   reg_alpha=1.5, reg_lambda=2.0, subsample=0.75, colsample_bytree=0.6,
+                                   num_leaves=25, max_depth=5, min_split_gain=0.02,
+                                   bagging_fraction=0.75, bagging_freq=5))
+    ])),
+    ('catboost', Pipeline([
+        ('pre', preprocessor),
+        ('clf', CatBoostClassifier(iterations=600, learning_rate=0.04, depth=6,
+                                   random_state=42, verbose=0, thread_count=4,
+                                   l2_leaf_reg=2.0, bagging_temperature=1.5,
+                                   random_strength=1.5))
     ]))
 ]
 
@@ -138,7 +165,7 @@ stack_clf = StackingClassifier(
 )
 models['stacking'] = stack_clf
 
-# Voting classifier
+# Voting classifier - Tuned parameters
 voting_estimators = [
     ('logreg', Pipeline([
         ('pre', preprocessor),
@@ -146,14 +173,24 @@ voting_estimators = [
     ])),
     ('rf', Pipeline([
         ('pre', preprocessor),
-        ('clf', RandomForestClassifier(n_estimators=200, random_state=42, n_jobs=-1))
+        ('clf', RandomForestClassifier(n_estimators=300, random_state=42, n_jobs=-1,
+                                       max_depth=10, min_samples_split=20, min_samples_leaf=6,
+                                       max_features='sqrt'))
     ])),
     ('lgb', Pipeline([
         ('pre', preprocessor),
-        ('clf', lgb.LGBMClassifier(n_estimators=300, learning_rate=0.03, min_child_samples=20,
+        ('clf', lgb.LGBMClassifier(n_estimators=700, learning_rate=0.05, min_child_samples=25,
                                    verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
-                                   reg_alpha=0.5, reg_lambda=1.0, subsample=0.8, colsample_bytree=0.8,
-                                   bagging_fraction=0.8, bagging_freq=5))
+                                   reg_alpha=1.5, reg_lambda=2.0, subsample=0.75, colsample_bytree=0.6,
+                                   num_leaves=25, max_depth=5, min_split_gain=0.02,
+                                   bagging_fraction=0.75, bagging_freq=5))
+    ])),
+    ('catboost', Pipeline([
+        ('pre', preprocessor),
+        ('clf', CatBoostClassifier(iterations=600, learning_rate=0.04, depth=6,
+                                   random_state=42, verbose=0, thread_count=4,
+                                   l2_leaf_reg=2.0, bagging_temperature=1.5,
+                                   random_strength=1.5))
     ]))
 ]
 

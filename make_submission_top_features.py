@@ -15,10 +15,10 @@ import joblib
 import numpy as np
 import pandas as pd
 from load_data import load_test_data
-from features import create_simple_features
+from features import create_simple_features, add_interaction_features
 
 FEATURES_CSV = os.path.join('reports', 'feature_importances.csv')
-DEFAULT_TOP_K = 250
+DEFAULT_TOP_K = 100
 MODEL_DIR = 'models'
 TEST_PATH = os.path.join('dataset', 'test.jsonl')
 
@@ -139,6 +139,10 @@ def main():
 
     print('Creating features for test data...')
     test_df = create_simple_features(test_data)
+    
+    # Add interaction features
+    print('Adding interaction features...')
+    test_df = add_interaction_features(test_df)
 
     top_features = load_top_features(args.top_k)
     if top_features is not None:

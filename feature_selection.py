@@ -26,12 +26,14 @@ from sklearn.feature_selection import RFE
 from sklearn.model_selection import train_test_split
 
 from load_data import load_train_data
-from features import create_simple_features
+from features import create_simple_features, add_interaction_features
 
 
 def load_features(train_path):
     data = load_train_data(train_path)
     df = create_simple_features(data)
+    # Add interaction features
+    df = add_interaction_features(df)
     features = [c for c in df.columns if c not in ['battle_id', 'player_won']]
     X = df[features]
     y = df['player_won']

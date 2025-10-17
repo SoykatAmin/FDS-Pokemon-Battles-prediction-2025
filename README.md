@@ -26,11 +26,9 @@ Notes
 License: MIT
 
 
-
-## Cristian
 ### Step 1: Train and compare all models
 ```
-python train_compare_models.py
+python train_compare_models.py --top-k 0
 ```
 ### Step 2: Generate list of top features
 
@@ -40,32 +38,5 @@ python evaluate_top_features.py
 ### Step 3: Generate submission 
 
 ```
-python make_submission_top_features.py --model-path models/*.joblib
+python make_submission_top_features.py --top-k 0 --model-path models/*.joblib
 ```
-
-
-When you run train_compare_models.py, it evaluates all six models and saves only the best one:​
-
-* If LightGBM is best → models/lgb_best.joblib
-
-* If XGBoost is best → models/xgb_best.joblib
-
-* If RandomForest is best → models/rf_best.joblib
-
-* If Stacking is best → models/stacking_best.joblib
-
-* If Voting is best → models/voting_best.joblib
-
-* If LogisticRegression is best → models/logreg_best.joblib
-
-The script automatically:
-
-Finds whatever *_best.joblib file exists​
-
-Loads that model
-
-Shows you the model comparison results from reports/model_comparison.csv​
-
-Generates predictions with the best model
-
-Names the submission file after the model (e.g., submission_lgb.csv)
