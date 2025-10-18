@@ -5,7 +5,7 @@ import numpy as np
 from sklearn.pipeline import Pipeline
 from sklearn.impute import SimpleImputer
 from sklearn.preprocessing import StandardScaler
-from sklearn.model_selection import StratifiedKFold, cross_validate
+from sklearn.model_selection import StratifiedKFold
 from sklearn.linear_model import LogisticRegression
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.ensemble import StackingClassifier, VotingClassifier
@@ -18,17 +18,19 @@ from sklearn import metrics
 import argparse
 from load_data import load_train_data
 from features import create_simple_features, add_interaction_features
+import matplotlib.pyplot as plt
 
 # Paths
 TRAIN_PATH = os.path.join('dataset', 'train.jsonl')
-REPORT_CSV = 'reports/model_comparison.csv'
+REPORT_CSV = 'reports/model_comparison_gpu.csv'
 MODEL_DIR = 'models'
 os.makedirs('reports', exist_ok=True)
 os.makedirs(MODEL_DIR, exist_ok=True)
 
 # Load data
+print("Loading training data...")
 train_data = load_train_data(TRAIN_PATH)
-parser = argparse.ArgumentParser(description='Train and compare models. Use --top-k N to train on top N features (requires reports/feature_importances.csv). Use 0 for all features (default).')
+parser = argparse.ArgumentParser(description='Train and compare models with GPU support. Use --top-k N to train on top N features. Use 0 for all features (default).')
 parser.add_argument('--top-k', type=int, default=0, help='Number of top features to use (0 = all)')
 parser.add_argument('--no-interactions', action='store_true', help='Disable interaction features')
 args = parser.parse_args()
@@ -43,7 +45,7 @@ if not args.no_interactions:
 else:
     print('Skipping interaction features (--no-interactions flag set)')
 
-# all available features in dataframe
+# Feature selection logic
 all_features = [c for c in train_df.columns if c not in ['battle_id', 'player_won']]
 FEATURE_IMPORTANCE_CSV = os.path.join('reports', 'feature_importances.csv')
 TOP_K_FEATURES = args.top_k if args.top_k and args.top_k > 0 else None
@@ -78,10 +80,10 @@ else:
     features = all_features
     print(f'Using all {len(features)} features (no --top-k or top-k=0)')
 
-X = train_df[features].values # Convert to numpy immediately
+X = train_df[features].values
 y = train_df['player_won'].values
 
-# Preprocessing pipeline (NO to_numpy transformer needed - already numpy arrays)
+# Preprocessing pipeline
 preprocessor = Pipeline([
     ('imputer', SimpleImputer(strategy='median')),
     ('scaler', StandardScaler())
@@ -105,29 +107,30 @@ models = {
                                    verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
                                    reg_alpha=1.5, reg_lambda=2.0, min_split_gain=0.02,
                                    subsample=0.75, colsample_bytree=0.6, num_leaves=25, max_depth=5,
-                                   bagging_fraction=0.75, bagging_freq=5))
+                                   bagging_fraction=0.75, bagging_freq=5,
+                                   device='gpu')) # <-- GPU CHANGE
     ])
 }
 
-# Add XGBoost - Tuned parameters
 models['xgb'] = Pipeline([
     ('pre', preprocessor),
     ('clf', xgb.XGBClassifier(n_estimators=400, learning_rate=0.05, eval_metric='logloss',
                               verbosity=0, random_state=42, n_jobs=4,
                               reg_alpha=1.0, reg_lambda=2.5, subsample=0.65, colsample_bytree=0.7,
-                              max_depth=5, min_child_weight=14, gamma=0.05))
+                              max_depth=5, min_child_weight=14, gamma=0.05,
+                              tree_method='gpu_hist')) # <-- GPU CHANGE
 ])
 
-# Add CatBoost - Tuned parameters (BEST PERFORMER)
 models['catboost'] = Pipeline([
     ('pre', preprocessor),
     ('clf', CatBoostClassifier(iterations=600, learning_rate=0.04, depth=6,
                                random_state=42, verbose=0, thread_count=4,
                                l2_leaf_reg=2.0, bagging_temperature=1.5,
-                               random_strength=1.5))
+                               random_strength=1.5,
+                               task_type='GPU')) # <-- GPU CHANGE
 ])
 
-# Stacking ensemble - Tuned parameters
+# Stacking ensemble
 stack_estimators = [
     ('logreg', Pipeline([
         ('pre', preprocessor),
@@ -145,14 +148,16 @@ stack_estimators = [
                                    verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
                                    reg_alpha=1.5, reg_lambda=2.0, subsample=0.75, colsample_bytree=0.6,
                                    num_leaves=25, max_depth=5, min_split_gain=0.02,
-                                   bagging_fraction=0.75, bagging_freq=5))
+                                   bagging_fraction=0.75, bagging_freq=5,
+                                   device='gpu')) # <-- GPU CHANGE
     ])),
     ('catboost', Pipeline([
         ('pre', preprocessor),
         ('clf', CatBoostClassifier(iterations=600, learning_rate=0.04, depth=6,
                                    random_state=42, verbose=0, thread_count=4,
                                    l2_leaf_reg=2.0, bagging_temperature=1.5,
-                                   random_strength=1.5))
+                                   random_strength=1.5,
+                                   task_type='GPU')) # <-- GPU CHANGE
     ]))
 ]
 
@@ -165,7 +170,7 @@ stack_clf = StackingClassifier(
 )
 models['stacking'] = stack_clf
 
-# Voting classifier - Tuned parameters
+# Voting classifier
 voting_estimators = [
     ('logreg', Pipeline([
         ('pre', preprocessor),
@@ -183,14 +188,16 @@ voting_estimators = [
                                    verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
                                    reg_alpha=1.5, reg_lambda=2.0, subsample=0.75, colsample_bytree=0.6,
                                    num_leaves=25, max_depth=5, min_split_gain=0.02,
-                                   bagging_fraction=0.75, bagging_freq=5))
+                                   bagging_fraction=0.75, bagging_freq=5,
+                                   device='gpu')) # <-- GPU CHANGE
     ])),
     ('catboost', Pipeline([
         ('pre', preprocessor),
         ('clf', CatBoostClassifier(iterations=600, learning_rate=0.04, depth=6,
                                    random_state=42, verbose=0, thread_count=4,
                                    l2_leaf_reg=2.0, bagging_temperature=1.5,
-                                   random_strength=1.5))
+                                   random_strength=1.5,
+                                   task_type='GPU')) # <-- GPU CHANGE
     ]))
 ]
 
@@ -199,25 +206,15 @@ models['voting'] = voting_clf
 
 # Cross-validation
 cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
-scoring = ['accuracy', 'precision', 'recall', 'f1', 'roc_auc']
 results = []
 
 print('\nEvaluating models with 5-fold cross-validation...\n')
 
-# Run CV manually to show progress bars per model and per fold
 per_fold_metrics = []
 for name, mdl in models.items():
     print(f'Evaluating {name}...')
-    accs = []
-    precs = []
-    recalls = []
-    f1s = []
-    aucs = []
-    train_accs = []
-    train_precs = []
-    train_recalls = []
-    train_f1s = []
-    train_aucs = []
+    accs, precs, recalls, f1s, aucs = [], [], [], [], []
+    train_accs, train_precs, train_recalls, train_f1s, train_aucs = [], [], [], [], []
     with tqdm(total=cv.get_n_splits(), desc=f'{name} folds', unit='fold') as pbar_folds:
         for fold_idx, (train_idx, test_idx) in enumerate(cv.split(X, y)):
             est = clone(mdl)
@@ -252,13 +249,9 @@ for name, mdl in models.items():
                                 pass
                             return False
                     fit_kwargs['clf__callbacks'] = [ _XGBTqdm(tq) ]
-            # Fit the estimator. For boosting models we try to enable early stopping
-            # by fitting the preprocessor separately and calling the underlying
-            # classifier.fit with eval_set and early_stopping_rounds. If that fails
-            # we gracefully fall back to fitting the Pipeline as before.
+            
             est_used = None
             if isinstance(clf, (lgb.LGBMClassifier, xgb.XGBClassifier)) and hasattr(est, 'named_steps'):
-                # prepare preprocessor and transformed datasets
                 pre = est.named_steps.get('pre', None)
                 try:
                     pre_fitted = clone(pre)
@@ -266,147 +259,72 @@ for name, mdl in models.items():
                     X_tr_t = pre_fitted.transform(X_tr)
                     X_val_t = pre_fitted.transform(X_val)
                 except Exception:
-                    # if anything goes wrong, fallback to using raw arrays
                     pre_fitted = pre
                     X_tr_t = X_tr
                     X_val_t = X_val
 
                 clf_orig = est.named_steps.get('clf', clf)
                 clf_fitted = clone(clf_orig)
-
-                # extract callbacks passed via pipeline-style kwargs
                 callbacks = fit_kwargs.pop('clf__callbacks', None)
                 early_rounds = 50
                 try:
-                    # Try direct classifier.fit with eval_set and early stopping
                     if isinstance(clf_fitted, lgb.LGBMClassifier):
+                        fit_params = {'eval_set': [(X_val_t, y_val)], 'early_stopping_rounds': early_rounds}
                         if callbacks:
-                            clf_fitted.fit(X_tr_t, y_tr, eval_set=[(X_val_t, y_val)], early_stopping_rounds=early_rounds, callbacks=callbacks)
-                        else:
-                            clf_fitted.fit(X_tr_t, y_tr, eval_set=[(X_val_t, y_val)], early_stopping_rounds=early_rounds)
-                    else:  # xgb.XGBClassifier
+                            fit_params['callbacks'] = callbacks
+                        clf_fitted.fit(X_tr_t, y_tr, **fit_params)
+                    else:
+                        fit_params = {'eval_set': [(X_val_t, y_val)], 'early_stopping_rounds': early_rounds, 'verbose': False}
                         if callbacks:
-                            clf_fitted.fit(X_tr_t, y_tr, eval_set=[(X_val_t, y_val)], early_stopping_rounds=early_rounds, callbacks=callbacks, verbose=False)
-                        else:
-                            clf_fitted.fit(X_tr_t, y_tr, eval_set=[(X_val_t, y_val)], early_stopping_rounds=early_rounds, verbose=False)
-
-                    # rebuild a fitted pipeline so downstream code can call predict/predict_proba
+                            fit_params['callbacks'] = callbacks
+                        clf_fitted.fit(X_tr_t, y_tr, **fit_params)
                     est_used = Pipeline([('pre', pre_fitted), ('clf', clf_fitted)])
-                except TypeError as e:
-                    # classifier wrapper didn't accept some args — fall back to pipeline.fit with or without callbacks
-                    if callbacks:
-                        fit_kwargs['clf__callbacks'] = callbacks
-                    try:
-                        est.fit(X_tr, y_tr, **fit_kwargs)
-                        est_used = est
-                    except TypeError as e2:
-                        msg = str(e2)
-                        if 'callbacks' in msg or 'callback' in msg:
-                            fit_kwargs.pop('clf__callbacks', None)
-                            try:
-                                est.fit(X_tr, y_tr, **fit_kwargs)
-                                est_used = est
-                            except Exception:
-                                est.fit(X_tr, y_tr)
-                                est_used = est
-                        else:
-                            raise
-                except Exception:
-                    # any other error — fallback to pipeline.fit
-                    try:
-                        est.fit(X_tr, y_tr)
-                        est_used = est
-                    except Exception:
-                        raise
-            else:
-                # Non-boosting estimators: fit the pipeline as usual, handling callbacks fallback
-                try:
+                except TypeError:
+                    if callbacks: fit_kwargs['clf__callbacks'] = callbacks
                     est.fit(X_tr, y_tr, **fit_kwargs)
                     est_used = est
-                except TypeError as e:
-                    msg = str(e)
-                    if 'callbacks' in msg or 'callback' in msg:
-                        fit_kwargs.pop('clf__callbacks', None)
-                        try:
-                            est.fit(X_tr, y_tr, **fit_kwargs)
-                            est_used = est
-                        except Exception:
-                            est.fit(X_tr, y_tr)
-                            est_used = est
-                    else:
-                        raise
-            if tq is not None:
-                try:
-                    tq.close()
                 except Exception:
-                    pass
-            # Use the estimator that was actually fitted (might be a rebuilt pipeline for boosters)
-            est_for_preds = est_used if est_used is not None else est
-            # Validation predictions and metrics
-            if hasattr(est_for_preds, 'predict_proba'):
-                y_pred = est_for_preds.predict(X_val)
-                try:
-                    y_prob = est_for_preds.predict_proba(X_val)[:, 1]
-                except Exception:
-                    if hasattr(est_for_preds, 'decision_function'):
-                        y_prob = est_for_preds.decision_function(X_val)
-                    else:
-                        y_prob = y_pred
+                    est.fit(X_tr, y_tr)
+                    est_used = est
             else:
-                y_pred = est_for_preds.predict(X_val)
-                if hasattr(est_for_preds, 'decision_function'):
-                    y_prob = est_for_preds.decision_function(X_val)
-                else:
-                    y_prob = y_pred
+                est.fit(X_tr, y_tr, **fit_kwargs)
+                est_used = est
+
+            if tq is not None:
+                try: tq.close()
+                except Exception: pass
+            
+            est_for_preds = est_used if est_used is not None else est
+            y_pred = est_for_preds.predict(X_val)
+            y_prob = est_for_preds.predict_proba(X_val)[:, 1] if hasattr(est_for_preds, 'predict_proba') else y_pred
             accs.append(metrics.accuracy_score(y_val, y_pred))
             precs.append(metrics.precision_score(y_val, y_pred, zero_division=0))
             recalls.append(metrics.recall_score(y_val, y_pred, zero_division=0))
             f1s.append(metrics.f1_score(y_val, y_pred, zero_division=0))
-            try:
-                aucs.append(metrics.roc_auc_score(y_val, y_prob))
-            except Exception:
-                aucs.append(0.0)
-            # Training predictions and metrics
+            aucs.append(metrics.roc_auc_score(y_val, y_prob))
+
             y_pred_train = est_for_preds.predict(X_tr)
-            try:
-                y_prob_train = est_for_preds.predict_proba(X_tr)[:, 1]
-            except Exception:
-                if hasattr(est_for_preds, 'decision_function'):
-                    y_prob_train = est_for_preds.decision_function(X_tr)
-                else:
-                    y_prob_train = y_pred_train
+            y_prob_train = est_for_preds.predict_proba(X_tr)[:, 1] if hasattr(est_for_preds, 'predict_proba') else y_pred_train
             train_accs.append(metrics.accuracy_score(y_tr, y_pred_train))
             train_precs.append(metrics.precision_score(y_tr, y_pred_train, zero_division=0))
             train_recalls.append(metrics.recall_score(y_tr, y_pred_train, zero_division=0))
             train_f1s.append(metrics.f1_score(y_tr, y_pred_train, zero_division=0))
-            try:
-                train_aucs.append(metrics.roc_auc_score(y_tr, y_prob_train))
-            except Exception:
-                train_aucs.append(0.0)
-            # Save per-fold metrics for later analysis/plotting
+            train_aucs.append(metrics.roc_auc_score(y_tr, y_prob_train))
+            
             per_fold_metrics.append({
-                'model': name,
-                'fold': fold_idx,
-                'train_accuracy': train_accs[-1],
-                'train_precision': train_precs[-1],
-                'train_recall': train_recalls[-1],
-                'train_f1': train_f1s[-1],
-                'train_roc_auc': train_aucs[-1],
-                'val_accuracy': accs[-1],
-                'val_precision': precs[-1],
-                'val_recall': recalls[-1],
-                'val_f1': f1s[-1],
-                'val_roc_auc': aucs[-1]
+                'model': name, 'fold': fold_idx,
+                'train_accuracy': train_accs[-1], 'val_accuracy': accs[-1],
+                'train_precision': train_precs[-1], 'val_precision': precs[-1],
+                'train_recall': train_recalls[-1], 'val_recall': recalls[-1],
+                'train_f1': train_f1s[-1], 'val_f1': f1s[-1],
+                'train_roc_auc': train_aucs[-1], 'val_roc_auc': aucs[-1]
             })
             pbar_folds.update(1)
     row = {
         'model': name,
-        'accuracy_mean': np.mean(accs),
-        'accuracy_std': np.std(accs),
-        'precision_mean': np.mean(precs),
-        'recall_mean': np.mean(recalls),
-        'f1_mean': np.mean(f1s),
-        'roc_auc_mean': np.mean(aucs)
+        'accuracy_mean': np.mean(accs), 'accuracy_std': np.std(accs),
+        'precision_mean': np.mean(precs), 'recall_mean': np.mean(recalls),
+        'f1_mean': np.mean(f1s), 'roc_auc_mean': np.mean(aucs)
     }
     results.append(row)
     print(f'✓ {name} done (AUC: {row["roc_auc_mean"]:.4f})')
@@ -414,28 +332,25 @@ for name, mdl in models.items():
 # Save report
 df_report = pd.DataFrame(results).sort_values('roc_auc_mean', ascending=False)
 df_report.to_csv(REPORT_CSV, index=False)
-
-
 print('\n' + '='*70)
-print('MODEL COMPARISON RESULTS (sorted by ROC-AUC)')
+print('GPU-ACCELERATED MODEL COMPARISON RESULTS')
 print('='*70)
 print(df_report.to_string(index=False))
 print('='*70)
 
 # Save per-fold metrics for learning curve analysis
 per_fold_metrics_df = pd.DataFrame(per_fold_metrics)
-per_fold_metrics_df.to_csv('reports/learning_curves.csv', index=False)
-print('\nSaved per-fold training/validation metrics to reports/learning_curves.csv')
-import matplotlib.pyplot as plt
+per_fold_metrics_df.to_csv('reports/learning_curves_gpu.csv', index=False)
+print('\nSaved per-fold training/validation metrics to reports/learning_curves_gpu.csv')
 
-def plot_learning_curves(csv_path='reports/learning_curves.csv', out_dir='reports'):
+def plot_learning_curves(csv_path='reports/learning_curves_gpu.csv', out_dir='reports'):
     df = pd.read_csv(csv_path)
-    metrics = ['accuracy', 'precision', 'recall', 'f1', 'roc_auc']
-    models = df['model'].unique()
-    for model in models:
+    metrics_to_plot = ['accuracy', 'precision', 'recall', 'f1', 'roc_auc']
+    models_to_plot = df['model'].unique()
+    for model in models_to_plot:
         df_model = df[df['model'] == model]
         folds = df_model['fold'].values
-        for metric in metrics:
+        for metric in metrics_to_plot:
             plt.figure(figsize=(7, 5))
             plt.plot(folds, df_model[f'train_{metric}'], marker='o', label=f'Train {metric}')
             plt.plot(folds, df_model[f'val_{metric}'], marker='o', label=f'Val {metric}')
@@ -445,7 +360,7 @@ def plot_learning_curves(csv_path='reports/learning_curves.csv', out_dir='report
             plt.legend()
             plt.grid(True)
             plt.tight_layout()
-            out_path = os.path.join(out_dir, f'{model}_learning_curve_{metric}.png')
+            out_path = os.path.join(out_dir, f'{model}_learning_curve_{metric}_gpu.png')
             plt.savefig(out_path)
             plt.close()
             print(f'Saved plot: {out_path}')
@@ -454,29 +369,24 @@ print('\nGenerating learning curve plots...')
 plot_learning_curves()
 
 # Train all models on full dataset and save them
-print(f"\nTraining all models on full dataset and saving...")
+print(f"\nTraining final models on full dataset...")
 trained_models = {}
-
 for name, mdl in models.items():
     print(f"Training {name} on full dataset...")
     mdl_clone = clone(mdl)
     mdl_clone.fit(X, y)
     trained_models[name] = mdl_clone
     
-    # Save each model
-    model_path = os.path.join(MODEL_DIR, f'{name}.joblib')
-    print(f"Saving {name} to {model_path}...")
+    model_path = os.path.join(MODEL_DIR, f'{name}_gpu.joblib')
     joblib.dump(mdl_clone, model_path)
-    print(f'✓ {name} saved successfully!')
+    print(f'✓ Saved {name} to {model_path}')
 
-# Identify and save the best model separately with _best suffix
+# Identify and save the best model separately
 best_name = df_report.iloc[0]['model']
 best_auc = df_report.iloc[0]['roc_auc_mean']
-
 print(f"\n✓ Best model: {best_name} (AUC: {best_auc:.4f})")
-best_model_path = os.path.join(MODEL_DIR, f'{best_name}_best.joblib')
-print(f"Saving best model to {best_model_path}...")
+best_model_path = os.path.join(MODEL_DIR, f'{best_name}_best_gpu.joblib')
 joblib.dump(trained_models[best_name], best_model_path)
-print('✓ Best model saved successfully!')
+print(f'✓ Best model saved to {best_model_path}')
 
-print('\nDone! You can now run make_submission_best.py to generate predictions.')
+print('\nDone! You can now use the generated models for submission.')
