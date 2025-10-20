@@ -19,6 +19,14 @@ import argparse
 from load_data import load_train_data
 from features import create_simple_features, add_interaction_features
 
+# Configure matplotlib to use non-interactive backend to avoid tkinter warnings
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+
+import warnings
+warnings.filterwarnings("ignore", message="X does not have valid feature names")
+
 # Paths
 TRAIN_PATH = os.path.join('dataset', 'train.jsonl')
 REPORT_CSV = 'reports/model_comparison.csv'
@@ -426,7 +434,6 @@ print('='*70)
 per_fold_metrics_df = pd.DataFrame(per_fold_metrics)
 per_fold_metrics_df.to_csv('reports/learning_curves.csv', index=False)
 print('\nSaved per-fold training/validation metrics to reports/learning_curves.csv')
-import matplotlib.pyplot as plt
 
 def plot_learning_curves(csv_path='reports/learning_curves.csv', out_dir='reports'):
     df = pd.read_csv(csv_path)
