@@ -178,6 +178,15 @@ def create_simple_features(data):
         p1_status_by_turn = {}
         p2_status_by_turn = {}
 
+        # Record field effects per turn (e.g., reflect, light_screen, safeguard, mist)
+        p1_effects_by_turn = {}
+        p2_effects_by_turn = {}
+        # Totals / counts and seen-effect sets
+        p1_effects_total_count = {}
+        p2_effects_total_count = {}
+        p1_effects_seen = set()
+        p2_effects_seen = set()
+
         # Collect boost stages per player across turns (for stat-boost-differentials)
         boost_stages = ['atk', 'def', 'spa', 'spd', 'spe', 'accuracy', 'evasion']
         p1_boost_by_turn = {}
@@ -248,6 +257,44 @@ def create_simple_features(data):
                 p2_name_by_turn[t] = p2_name
                 p1_status_by_turn[t] = p1_status
                 p2_status_by_turn[t] = p2_status
+
+                # --- Field effects handling (per-turn) ---
+                # Effects is typically a list like ['reflect'] or ['noeffect']
+                p1_effects = entry.get('p1_pokemon_state', {}).get('effects', []) or []
+                p2_effects = entry.get('p2_pokemon_state', {}).get('effects', []) or []
+
+                # Normalize and record P1 effects for this turn
+                if isinstance(p1_effects, (list, tuple)):
+                    for eff in p1_effects:
+                        if not eff:
+                            continue
+                        try:
+                            eff_l = str(eff).lower()
+                        except Exception:
+                            continue
+                        # ignore explicit noeffect markers
+                        if eff_l in ('noeffect', 'none', ''):
+                            continue
+                        p1_effects_by_turn[t] = p1_effects_by_turn.get(t, set())
+                        p1_effects_by_turn[t].add(eff_l)
+                        p1_effects_seen.add(eff_l)
+                        p1_effects_total_count[eff_l] = p1_effects_total_count.get(eff_l, 0) + 1
+
+                # Normalize and record P2 effects for this turn
+                if isinstance(p2_effects, (list, tuple)):
+                    for eff in p2_effects:
+                        if not eff:
+                            continue
+                        try:
+                            eff_l = str(eff).lower()
+                        except Exception:
+                            continue
+                        if eff_l in ('noeffect', 'none', ''):
+                            continue
+                        p2_effects_by_turn[t] = p2_effects_by_turn.get(t, set())
+                        p2_effects_by_turn[t].add(eff_l)
+                        p2_effects_seen.add(eff_l)
+                        p2_effects_total_count[eff_l] = p2_effects_total_count.get(eff_l, 0) + 1
 
                 # moves effectiveness
                 p1_move = entry.get('p1_move_details') or {}
@@ -405,6 +452,348 @@ def create_simple_features(data):
         features['p2_hp_slope'] = p2_slope
         features['p2_hp_total_loss'] = p2_total_loss
         features['p2_hp_avg'] = p2_avg
+
+        # ============================================
+        # === BOOST/STAT STAGE FEATURES (NEW) ===
+        # ============================================
+        # Extract comprehensive boost stage features from collected boost data
+        
+        # Helper function to compute boost statistics
+        def compute_boost_stats(boost_by_turn, stat_name):
+            """Compute statistics for a specific boost stat across all turns"""
+            if not boost_by_turn:
+                return {
+                    'sum': 0, 'mean': 0.0, 'max': 0, 'min': 0, 
+                    'positive_turns': 0, 'negative_turns': 0, 'neutral_turns': 0
+                }
+            
+            values = []
+            positive_count = 0
+            negative_count = 0
+            neutral_count = 0
+            
+            for turn_boosts in boost_by_turn.values():
+                if isinstance(turn_boosts, dict):
+                    val = turn_boosts.get(stat_name, 0)
+                    values.append(val)
+                    if val > 0:
+                        positive_count += 1
+                    elif val < 0:
+                        negative_count += 1
+                    else:
+                        neutral_count += 1
+            
+            if not values:
+                return {
+                    'sum': 0, 'mean': 0.0, 'max': 0, 'min': 0,
+                    'positive_turns': 0, 'negative_turns': 0, 'neutral_turns': 0
+                }
+            
+            return {
+                'sum': int(sum(values)),
+                'mean': float(np.mean(values)),
+                'max': int(max(values)),
+                'min': int(min(values)),
+                'positive_turns': positive_count,
+                'negative_turns': negative_count,
+                'neutral_turns': neutral_count
+            }
+        
+        # 1. PER-STAT BOOST FEATURES
+        # For each boost stat (atk, def, spa, spd, spe), compute aggregations
+        critical_boosts = ['atk', 'def', 'spa', 'spd', 'spe']
+        
+        for stat in critical_boosts:
+            p1_stats = compute_boost_stats(p1_boost_by_turn, stat)
+            p2_stats = compute_boost_stats(p2_boost_by_turn, stat)
+            
+            # P1 boost features
+            features[f'p1_{stat}_boost_sum'] = p1_stats['sum']
+            features[f'p1_{stat}_boost_mean'] = p1_stats['mean']
+            features[f'p1_{stat}_boost_max'] = p1_stats['max']
+            features[f'p1_{stat}_boost_min'] = p1_stats['min']
+            features[f'p1_{stat}_boost_positive_turns'] = p1_stats['positive_turns']
+            
+            # P2 boost features
+            features[f'p2_{stat}_boost_sum'] = p2_stats['sum']
+            features[f'p2_{stat}_boost_mean'] = p2_stats['mean']
+            features[f'p2_{stat}_boost_max'] = p2_stats['max']
+            features[f'p2_{stat}_boost_min'] = p2_stats['min']
+            features[f'p2_{stat}_boost_positive_turns'] = p2_stats['positive_turns']
+            
+            # Differential features
+            features[f'{stat}_boost_sum_diff'] = p1_stats['sum'] - p2_stats['sum']
+            features[f'{stat}_boost_mean_diff'] = p1_stats['mean'] - p2_stats['mean']
+            features[f'{stat}_boost_max_diff'] = p1_stats['max'] - p2_stats['max']
+        
+        # 2. AGGREGATE BOOST FEATURES
+        # Total boosts across all offensive stats (atk, spa, spe)
+        p1_total_offensive_boosts = sum([
+            compute_boost_stats(p1_boost_by_turn, s)['sum'] 
+            for s in ['atk', 'spa', 'spe']
+        ])
+        p2_total_offensive_boosts = sum([
+            compute_boost_stats(p2_boost_by_turn, s)['sum'] 
+            for s in ['atk', 'spa', 'spe']
+        ])
+        
+        features['p1_total_offensive_boosts'] = int(p1_total_offensive_boosts)
+        features['p2_total_offensive_boosts'] = int(p2_total_offensive_boosts)
+        features['offensive_boost_advantage'] = int(p1_total_offensive_boosts - p2_total_offensive_boosts)
+        
+        # Total boosts across all defensive stats (def, spd)
+        p1_total_defensive_boosts = sum([
+            compute_boost_stats(p1_boost_by_turn, s)['sum'] 
+            for s in ['def', 'spd']
+        ])
+        p2_total_defensive_boosts = sum([
+            compute_boost_stats(p2_boost_by_turn, s)['sum'] 
+            for s in ['def', 'spd']
+        ])
+        
+        features['p1_total_defensive_boosts'] = int(p1_total_defensive_boosts)
+        features['p2_total_defensive_boosts'] = int(p2_total_defensive_boosts)
+        features['defensive_boost_advantage'] = int(p1_total_defensive_boosts - p2_total_defensive_boosts)
+        
+        # Net boost score (all positive boosts - all negative boosts)
+        def compute_net_boost_score(boost_by_turn):
+            """Sum of all positive boosts minus sum of all negative boosts"""
+            total_positive = 0
+            total_negative = 0
+            
+            for turn_boosts in boost_by_turn.values():
+                if isinstance(turn_boosts, dict):
+                    for stat in critical_boosts:
+                        val = turn_boosts.get(stat, 0)
+                        if val > 0:
+                            total_positive += val
+                        elif val < 0:
+                            total_negative += abs(val)
+            
+            return total_positive, total_negative, total_positive - total_negative
+        
+        p1_pos, p1_neg, p1_net = compute_net_boost_score(p1_boost_by_turn)
+        p2_pos, p2_neg, p2_net = compute_net_boost_score(p2_boost_by_turn)
+        
+        features['p1_total_positive_boosts'] = int(p1_pos)
+        features['p1_total_negative_boosts'] = int(p1_neg)
+        features['p1_net_boost_score'] = int(p1_net)
+        features['p2_total_positive_boosts'] = int(p2_pos)
+        features['p2_total_negative_boosts'] = int(p2_neg)
+        features['p2_net_boost_score'] = int(p2_net)
+        features['net_boost_advantage'] = int(p1_net - p2_net)
+        
+        # 3. BOOST MOMENTUM FEATURES
+        # How many turns did each player have net positive boosts?
+        p1_boost_control_turns = 0
+        p2_boost_control_turns = 0
+        
+        for t in range(1, max_turns + 1):
+            p1_boosts_t = p1_boost_by_turn.get(t, {})
+            p2_boosts_t = p2_boost_by_turn.get(t, {})
+            
+            if isinstance(p1_boosts_t, dict) and isinstance(p2_boosts_t, dict):
+                p1_sum = sum([p1_boosts_t.get(s, 0) for s in critical_boosts])
+                p2_sum = sum([p2_boosts_t.get(s, 0) for s in critical_boosts])
+                
+                if p1_sum > 0:
+                    p1_boost_control_turns += 1
+                if p2_sum > 0:
+                    p2_boost_control_turns += 1
+        
+        features['p1_boost_control_turns'] = p1_boost_control_turns
+        features['p2_boost_control_turns'] = p2_boost_control_turns
+        features['boost_control_diff'] = p1_boost_control_turns - p2_boost_control_turns
+        
+        # 4. SETUP SWEEPER INDICATORS
+        # Did player reach high boost thresholds? (e.g., +2 or higher in offensive stats)
+        p1_reached_plus2 = 0
+        p2_reached_plus2 = 0
+        p1_reached_plus3 = 0
+        p2_reached_plus3 = 0
+        
+        for turn_boosts in p1_boost_by_turn.values():
+            if isinstance(turn_boosts, dict):
+                for stat in ['atk', 'spa', 'spe']:
+                    val = turn_boosts.get(stat, 0)
+                    if val >= 2:
+                        p1_reached_plus2 = 1
+                    if val >= 3:
+                        p1_reached_plus3 = 1
+        
+        for turn_boosts in p2_boost_by_turn.values():
+            if isinstance(turn_boosts, dict):
+                for stat in ['atk', 'spa', 'spe']:
+                    val = turn_boosts.get(stat, 0)
+                    if val >= 2:
+                        p2_reached_plus2 = 1
+                    if val >= 3:
+                        p2_reached_plus3 = 1
+        
+        features['p1_reached_plus2_boost'] = p1_reached_plus2
+        features['p2_reached_plus2_boost'] = p2_reached_plus2
+        features['p1_reached_plus3_boost'] = p1_reached_plus3
+        features['p2_reached_plus3_boost'] = p2_reached_plus3
+        features['setup_sweeper_advantage'] = (p1_reached_plus2 + p1_reached_plus3) - (p2_reached_plus2 + p2_reached_plus3)
+        
+        # 5. DEBUFF EFFECTIVENESS
+        # How many negative boosts did each player inflict on opponent?
+        p1_debuffs_inflicted = max(0, p2_neg)  # P2's negative boosts came from P1
+        p2_debuffs_inflicted = max(0, p1_neg)  # P1's negative boosts came from P2
+        
+        features['p1_debuffs_inflicted'] = int(p1_debuffs_inflicted)
+        features['p2_debuffs_inflicted'] = int(p2_debuffs_inflicted)
+        features['debuff_advantage'] = int(p1_debuffs_inflicted - p2_debuffs_inflicted)
+        
+        # 6. BOOST STABILITY
+        # Variance/volatility in boost stages (unstable boosts = getting debuffed or switching)
+        def compute_boost_volatility(boost_by_turn):
+            """Compute standard deviation of total boost stages across battle"""
+            total_boosts_by_turn = []
+            for turn_boosts in boost_by_turn.values():
+                if isinstance(turn_boosts, dict):
+                    total = sum([turn_boosts.get(s, 0) for s in critical_boosts])
+                    total_boosts_by_turn.append(total)
+            
+            if len(total_boosts_by_turn) < 2:
+                return 0.0
+            return float(np.std(total_boosts_by_turn))
+        
+        features['p1_boost_volatility'] = compute_boost_volatility(p1_boost_by_turn)
+        features['p2_boost_volatility'] = compute_boost_volatility(p2_boost_by_turn)
+        
+        # 7. EARLY GAME SETUP
+        # Did player establish boosts early? (turns 1-10)
+        p1_early_boosts = 0
+        p2_early_boosts = 0
+        
+        for t in range(1, min(11, max_turns + 1)):
+            p1_boosts_t = p1_boost_by_turn.get(t, {})
+            p2_boosts_t = p2_boost_by_turn.get(t, {})
+            
+            if isinstance(p1_boosts_t, dict):
+                p1_early_boosts += sum([max(0, p1_boosts_t.get(s, 0)) for s in critical_boosts])
+            if isinstance(p2_boosts_t, dict):
+                p2_early_boosts += sum([max(0, p2_boosts_t.get(s, 0)) for s in critical_boosts])
+        
+        features['p1_early_game_boosts'] = int(p1_early_boosts)
+        features['p2_early_game_boosts'] = int(p2_early_boosts)
+        features['early_game_boost_advantage'] = int(p1_early_boosts - p2_early_boosts)
+        
+        # 8. ACCURACY/EVASION BOOSTS (separate tracking)
+        # These are special and less common but very impactful
+        for player, boost_dict in [('p1', p1_boost_by_turn), ('p2', p2_boost_by_turn)]:
+            acc_boosts = []
+            eva_boosts = []
+            
+            for turn_boosts in boost_dict.values():
+                if isinstance(turn_boosts, dict):
+                    acc_boosts.append(turn_boosts.get('accuracy', 0))
+                    eva_boosts.append(turn_boosts.get('evasion', 0))
+            
+            features[f'{player}_max_accuracy_boost'] = int(max(acc_boosts)) if acc_boosts else 0
+            features[f'{player}_max_evasion_boost'] = int(max(eva_boosts)) if eva_boosts else 0
+            features[f'{player}_avg_accuracy_boost'] = float(np.mean(acc_boosts)) if acc_boosts else 0.0
+            features[f'{player}_avg_evasion_boost'] = float(np.mean(eva_boosts)) if eva_boosts else 0.0
+        
+        # 9. CRITICAL BOOST INTERACTIONS
+        # Speed + Attack boosts together (sweep setup)
+        p1_sweep_setup = 0
+        p2_sweep_setup = 0
+        
+        for turn_boosts in p1_boost_by_turn.values():
+            if isinstance(turn_boosts, dict):
+                spe_boost = turn_boosts.get('spe', 0)
+                atk_boost = max(turn_boosts.get('atk', 0), turn_boosts.get('spa', 0))
+                if spe_boost >= 1 and atk_boost >= 1:
+                    p1_sweep_setup = 1
+                    break
+        
+        for turn_boosts in p2_boost_by_turn.values():
+            if isinstance(turn_boosts, dict):
+                spe_boost = turn_boosts.get('spe', 0)
+                atk_boost = max(turn_boosts.get('atk', 0), turn_boosts.get('spa', 0))
+                if spe_boost >= 1 and atk_boost >= 1:
+                    p2_sweep_setup = 1
+                    break
+        
+        features['p1_sweep_setup_achieved'] = p1_sweep_setup
+        features['p2_sweep_setup_achieved'] = p2_sweep_setup
+        
+        # Defense + Special Defense together (wall setup)
+        p1_wall_setup = 0
+        p2_wall_setup = 0
+        
+        for turn_boosts in p1_boost_by_turn.values():
+            if isinstance(turn_boosts, dict):
+                def_boost = turn_boosts.get('def', 0)
+                spd_boost = turn_boosts.get('spd', 0)
+                if def_boost >= 1 and spd_boost >= 1:
+                    p1_wall_setup = 1
+                    break
+        
+        for turn_boosts in p2_boost_by_turn.values():
+            if isinstance(turn_boosts, dict):
+                def_boost = turn_boosts.get('def', 0)
+                spd_boost = turn_boosts.get('spd', 0)
+                if def_boost >= 1 and spd_boost >= 1:
+                    p2_wall_setup = 1
+                    break
+        
+        features['p1_wall_setup_achieved'] = p1_wall_setup
+        features['p2_wall_setup_achieved'] = p2_wall_setup
+        
+        # 10. FINAL BOOST STATE
+        # What were the boost stages at the end of battle?
+        last_turn = max_turns
+        p1_final_boosts = p1_boost_by_turn.get(last_turn, {})
+        p2_final_boosts = p2_boost_by_turn.get(last_turn, {})
+        
+        if not isinstance(p1_final_boosts, dict):
+            p1_final_boosts = {}
+        if not isinstance(p2_final_boosts, dict):
+            p2_final_boosts = {}
+        
+        for stat in critical_boosts:
+            features[f'p1_final_{stat}_boost'] = int(p1_final_boosts.get(stat, 0))
+            features[f'p2_final_{stat}_boost'] = int(p2_final_boosts.get(stat, 0))
+            features[f'final_{stat}_boost_diff'] = int(p1_final_boosts.get(stat, 0) - p2_final_boosts.get(stat, 0))
+        
+        # ============================================
+        # === END BOOST FEATURES ===
+        # ============================================
+
+        # ============================================
+        # === FIELD EFFECTS AGGREGATION (NEW) ===
+        # ============================================
+        # Common field effects to track explicitly
+        common_effects = ['reflect', 'light_screen', 'safeguard', 'mist', 'terrain', 'gravity']
+
+        # Per-player counts for common effects
+        for eff in common_effects:
+            features[f'p1_effect_{eff}_turns'] = int(sum(1 for effs in p1_effects_by_turn.values() if isinstance(effs, set) and eff in effs))
+            features[f'p2_effect_{eff}_turns'] = int(sum(1 for effs in p2_effects_by_turn.values() if isinstance(effs, set) and eff in effs))
+
+        # Totals of unique effects seen
+        features['p1_unique_effects_count'] = int(len(p1_effects_seen))
+        features['p2_unique_effects_count'] = int(len(p2_effects_seen))
+
+        # Total effect usage (sum of all effect turn counts)
+        features['p1_total_effect_turns'] = int(sum(p1_effects_total_count.values()))
+        features['p2_total_effect_turns'] = int(sum(p2_effects_total_count.values()))
+
+        # Aggregate defensive effect usage (reflect + light_screen) as defensive coverage
+        features['p1_defensive_effect_turns'] = int(features.get('p1_effect_reflect_turns', 0) + features.get('p1_effect_light_screen_turns', 0))
+        features['p2_defensive_effect_turns'] = int(features.get('p2_effect_reflect_turns', 0) + features.get('p2_effect_light_screen_turns', 0))
+
+        # Effect coverage ratio (unique effects / max possible tracked effects)
+        max_tracked = max(1, len(common_effects))
+        features['p1_effect_coverage_ratio'] = float(len(p1_effects_seen)) / float(max_tracked)
+        features['p2_effect_coverage_ratio'] = float(len(p2_effects_seen)) / float(max_tracked)
+
+        # ============================================
+        # === END FIELD EFFECTS AGGREGATION ===
+        # ============================================
 
         # --- Final-state features (at last recorded turn, default turn = max_turns) ---
         last_turn = max_turns
@@ -1228,6 +1617,83 @@ def create_simple_features(data):
         features['p2_clutch_performance'] = calculate_clutch_performance(
             p2_hp_by_turn, p1_hp_by_turn, features.get('p2_total_damage_dealt_est', 0)
         )
+
+        # ============================================
+        # === POKEMON IDENTITY FEATURES (NEW) ===
+        # ============================================
+        # Extract Pokemon names from teams
+        p1_pokemon_names = [p.get('name', '').lower() for p in p1_team if p.get('name')]
+        p2_lead_name = p2_lead.get('name', '').lower() if p2_lead else ''
+        
+        # Top Pokemon in Gen 1 RBY OU meta
+        top_pokemon = [
+            'chansey', 'tauros', 'exeggutor', 'snorlax', 'alakazam', 'starmie',
+            'jynx', 'gengar', 'zapdos', 'rhydon', 'cloyster', 'jolteon',
+            'golem', 'lapras', 'slowbro', 'articuno', 'victreebel', 'dragonite',
+            'persian', 'charizard'
+        ]
+        
+        # 1. Binary presence features for top Pokemon
+        for pokemon in top_pokemon:
+            features[f'p1_has_{pokemon}'] = int(pokemon in p1_pokemon_names)
+            features[f'p2_lead_is_{pokemon}'] = int(pokemon == p2_lead_name)
+        
+        # 2. Tier counts
+        top_tier_s = ['tauros', 'snorlax', 'chansey', 'exeggutor', 'alakazam', 'starmie']
+        top_tier_a = ['jynx', 'gengar', 'zapdos', 'rhydon', 'cloyster']
+        
+        features['p1_s_tier_count'] = sum(1 for p in top_tier_s if p in p1_pokemon_names)
+        features['p1_a_tier_count'] = sum(1 for p in top_tier_a if p in p1_pokemon_names)
+        features['p2_lead_is_s_tier'] = int(p2_lead_name in top_tier_s)
+        features['p2_lead_is_a_tier'] = int(p2_lead_name in top_tier_a)
+        
+        # 3. Role counts
+        sweepers = ['alakazam', 'starmie', 'tauros', 'jynx', 'jolteon', 'gengar', 'zapdos']
+        walls = ['chansey', 'snorlax', 'exeggutor', 'lapras', 'slowbro', 'cloyster']
+        
+        features['p1_sweeper_count'] = sum(1 for p in sweepers if p in p1_pokemon_names)
+        features['p1_wall_count'] = sum(1 for p in walls if p in p1_pokemon_names)
+        features['p2_lead_is_sweeper'] = int(p2_lead_name in sweepers)
+        features['p2_lead_is_wall'] = int(p2_lead_name in walls)
+        
+        # 4. Known matchup counters
+        if 'alakazam' in p1_pokemon_names:
+            alakazam_counters = ['chansey', 'snorlax', 'starmie', 'exeggutor']
+            features['p1_alakazam_vs_counter'] = int(p2_lead_name in alakazam_counters)
+        else:
+            features['p1_alakazam_vs_counter'] = 0
+        
+        if 'tauros' in p1_pokemon_names:
+            tauros_counters = ['rhydon', 'golem', 'gengar', 'cloyster']
+            features['p1_tauros_vs_counter'] = int(p2_lead_name in tauros_counters)
+        else:
+            features['p1_tauros_vs_counter'] = 0
+        
+        # 5. Team synergy features
+        has_tauros = 'tauros' in p1_pokemon_names
+        has_snorlax = 'snorlax' in p1_pokemon_names
+        has_chansey = 'chansey' in p1_pokemon_names
+        has_exeggutor = 'exeggutor' in p1_pokemon_names
+        has_alakazam = 'alakazam' in p1_pokemon_names
+        has_starmie = 'starmie' in p1_pokemon_names
+        
+        features['p1_has_big3_core'] = int(has_tauros and has_snorlax and (has_chansey or has_exeggutor))
+        features['p1_has_psychic_core'] = int(has_alakazam and has_starmie and has_exeggutor)
+        
+        # 6. Speed control
+        fast_pokemon = ['alakazam', 'starmie', 'jolteon', 'tauros', 'jynx', 'persian']
+        fast_count = sum(1 for p in fast_pokemon if p in p1_pokemon_names)
+        features['p1_speed_control_count'] = fast_count
+        features['p2_lead_outspeeds_team'] = int(p2_lead_name in fast_pokemon and fast_count == 0)
+        
+        # 7. Lead quality
+        common_leads = ['starmie', 'alakazam', 'jynx', 'gengar', 'tauros', 'exeggutor']
+        features['p1_has_common_lead'] = int(any(p in common_leads for p in p1_pokemon_names))
+        features['p2_lead_is_common'] = int(p2_lead_name in common_leads)
+        
+        # ============================================
+        # === END POKEMON IDENTITY FEATURES ===
+        # ============================================
 
         features['battle_id'] = battle.get('battle_id')
         if 'player_won' in battle:
