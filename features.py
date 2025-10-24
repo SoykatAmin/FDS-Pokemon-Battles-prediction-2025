@@ -193,7 +193,7 @@ def create_simple_features(data):
         p2_boost_by_turn = {}
 
         # Status counters per known status
-        known_statuses = ['par', 'brn', 'psn', 'tox', 'frz', 'slp', 'confusion', 'nostatus']
+        known_statuses = ['par', 'brn', 'psn', 'tox', 'frz', 'slp', 'nostatus']
         for s in known_statuses:
             features[f'p1_status_{s}'] = 0
             features[f'p1_status_turns_{s}'] = 0
@@ -236,14 +236,9 @@ def create_simple_features(data):
                 if p1_status in known_statuses:
                     features[f'p1_status_{p1_status}'] = 1
                     features[f'p1_status_turns_{p1_status}'] += 1
-                else:
-                    # unknown statuses count under 'nostatus' bucket
-                    features[f'p1_status_nostatus'] += 1 if p1_status == 'nostatus' else 0
                 if p2_status in known_statuses:
                     features[f'p2_status_{p2_status}'] = 1
                     features[f'p2_status_turns_{p2_status}'] += 1
-                else:
-                    features[f'p2_status_nostatus'] += 1 if p2_status == 'nostatus' else 0
 
                 # update fainted sets by name if hp_pct <= 0
                 p1_name = (p1_state.get('name') or '').lower()
@@ -418,15 +413,14 @@ def create_simple_features(data):
             features[f'hp_adv_turn_{t}'] = float(p1_hp_by_turn.get(t, 0.0) - p2_hp_by_turn.get(t, 0.0))
             features[f'fainted_diff_turn_{t}'] = int(len(p1_fainted) - len(p2_fainted))
             # set boost differential features for each stage
-            for stage in boost_stages:
-                b1 = p1_boost_by_turn.get(t, {}).get(stage, 0) if isinstance(p1_boost_by_turn.get(t, {}), dict) else 0
-                b2 = p2_boost_by_turn.get(t, {}).get(stage, 0) if isinstance(p2_boost_by_turn.get(t, {}), dict) else 0
-                features[f'boost_diff_{stage}_turn_{t}'] = int(b1 - b2)
+            # for stage in boost_stages:
+            #     b1 = p1_boost_by_turn.get(t, {}).get(stage, 0) if isinstance(p1_boost_by_turn.get(t, {}), dict) else 0
+            #     b2 = p2_boost_by_turn.get(t, {}).get(stage, 0) if isinstance(p2_boost_by_turn.get(t, {}), dict) else 0
+            #     features[f'boost_diff_{stage}_turn_{t}'] = int(b1 - b2)
             # cumulative move effectiveness counts up to turn t
             features[f'p1_moves_super_up_to_{t}'] = cum['p1_super']
             features[f'p1_moves_normal_up_to_{t}'] = cum['p1_normal']
             features[f'p1_moves_notvery_up_to_{t}'] = cum['p1_notvery']
-            features[f'p2_moves_super_up_to_{t}'] = cum['p2_super']
             features[f'p2_moves_normal_up_to_{t}'] = cum['p2_normal']
             features[f'p2_moves_notvery_up_to_{t}'] = cum['p2_notvery']
 
@@ -501,7 +495,7 @@ def create_simple_features(data):
         
         # 1. PER-STAT BOOST FEATURES
         # For each boost stat (atk, def, spa, spd, spe), compute aggregations
-        critical_boosts = ['atk', 'def', 'spa', 'spd', 'spe']
+        critical_boosts = ['atk', 'spa', 'spd', 'spe']
         
         for stat in critical_boosts:
             p1_stats = compute_boost_stats(p1_boost_by_turn, stat)
@@ -510,21 +504,16 @@ def create_simple_features(data):
             # P1 boost features
             features[f'p1_{stat}_boost_sum'] = p1_stats['sum']
             features[f'p1_{stat}_boost_mean'] = p1_stats['mean']
-            features[f'p1_{stat}_boost_max'] = p1_stats['max']
-            features[f'p1_{stat}_boost_min'] = p1_stats['min']
             features[f'p1_{stat}_boost_positive_turns'] = p1_stats['positive_turns']
             
             # P2 boost features
             features[f'p2_{stat}_boost_sum'] = p2_stats['sum']
             features[f'p2_{stat}_boost_mean'] = p2_stats['mean']
-            features[f'p2_{stat}_boost_max'] = p2_stats['max']
-            features[f'p2_{stat}_boost_min'] = p2_stats['min']
             features[f'p2_{stat}_boost_positive_turns'] = p2_stats['positive_turns']
             
             # Differential features
             features[f'{stat}_boost_sum_diff'] = p1_stats['sum'] - p2_stats['sum']
             features[f'{stat}_boost_mean_diff'] = p1_stats['mean'] - p2_stats['mean']
-            features[f'{stat}_boost_max_diff'] = p1_stats['max'] - p2_stats['max']
         
         # 2. AGGREGATE BOOST FEATURES
         # Total boosts across all offensive stats (atk, spa, spe)
@@ -679,69 +668,7 @@ def create_simple_features(data):
         features['p1_early_game_boosts'] = int(p1_early_boosts)
         features['p2_early_game_boosts'] = int(p2_early_boosts)
         features['early_game_boost_advantage'] = int(p1_early_boosts - p2_early_boosts)
-        
-        # 8. ACCURACY/EVASION BOOSTS (separate tracking)
-        # These are special and less common but very impactful
-        for player, boost_dict in [('p1', p1_boost_by_turn), ('p2', p2_boost_by_turn)]:
-            acc_boosts = []
-            eva_boosts = []
-            
-            for turn_boosts in boost_dict.values():
-                if isinstance(turn_boosts, dict):
-                    acc_boosts.append(turn_boosts.get('accuracy', 0))
-                    eva_boosts.append(turn_boosts.get('evasion', 0))
-            
-            features[f'{player}_max_accuracy_boost'] = int(max(acc_boosts)) if acc_boosts else 0
-            features[f'{player}_max_evasion_boost'] = int(max(eva_boosts)) if eva_boosts else 0
-            features[f'{player}_avg_accuracy_boost'] = float(np.mean(acc_boosts)) if acc_boosts else 0.0
-            features[f'{player}_avg_evasion_boost'] = float(np.mean(eva_boosts)) if eva_boosts else 0.0
-        
-        # 9. CRITICAL BOOST INTERACTIONS
-        # Speed + Attack boosts together (sweep setup)
-        p1_sweep_setup = 0
-        p2_sweep_setup = 0
-        
-        for turn_boosts in p1_boost_by_turn.values():
-            if isinstance(turn_boosts, dict):
-                spe_boost = turn_boosts.get('spe', 0)
-                atk_boost = max(turn_boosts.get('atk', 0), turn_boosts.get('spa', 0))
-                if spe_boost >= 1 and atk_boost >= 1:
-                    p1_sweep_setup = 1
-                    break
-        
-        for turn_boosts in p2_boost_by_turn.values():
-            if isinstance(turn_boosts, dict):
-                spe_boost = turn_boosts.get('spe', 0)
-                atk_boost = max(turn_boosts.get('atk', 0), turn_boosts.get('spa', 0))
-                if spe_boost >= 1 and atk_boost >= 1:
-                    p2_sweep_setup = 1
-                    break
-        
-        features['p1_sweep_setup_achieved'] = p1_sweep_setup
-        features['p2_sweep_setup_achieved'] = p2_sweep_setup
-        
-        # Defense + Special Defense together (wall setup)
-        p1_wall_setup = 0
-        p2_wall_setup = 0
-        
-        for turn_boosts in p1_boost_by_turn.values():
-            if isinstance(turn_boosts, dict):
-                def_boost = turn_boosts.get('def', 0)
-                spd_boost = turn_boosts.get('spd', 0)
-                if def_boost >= 1 and spd_boost >= 1:
-                    p1_wall_setup = 1
-                    break
-        
-        for turn_boosts in p2_boost_by_turn.values():
-            if isinstance(turn_boosts, dict):
-                def_boost = turn_boosts.get('def', 0)
-                spd_boost = turn_boosts.get('spd', 0)
-                if def_boost >= 1 and spd_boost >= 1:
-                    p2_wall_setup = 1
-                    break
-        
-        features['p1_wall_setup_achieved'] = p1_wall_setup
-        features['p2_wall_setup_achieved'] = p2_wall_setup
+    
         
         # 10. FINAL BOOST STATE
         # What were the boost stages at the end of battle?
@@ -767,7 +694,7 @@ def create_simple_features(data):
         # === FIELD EFFECTS AGGREGATION (NEW) ===
         # ============================================
         # Common field effects to track explicitly
-        common_effects = ['reflect', 'light_screen', 'safeguard', 'mist', 'terrain', 'gravity']
+        common_effects = ['reflect', 'light_screen']
 
         # Per-player counts for common effects
         for eff in common_effects:
@@ -810,7 +737,7 @@ def create_simple_features(data):
         features['fainted_count_diff'] = int(len(p1_fainted) - len(p2_fainted))
 
         # Final active statuses (binary) for known statuses
-        for s in ['par', 'brn', 'psn', 'tox', 'frz', 'slp', 'confusion', 'nostatus']:
+        for s in ['par', 'brn', 'psn', 'tox', 'frz', 'slp', 'nostatus']:
             p1_final_status = (p1_status_by_turn.get(last_turn) or p1_status_by_turn.get(max(p1_status_by_turn.keys(), default=last_turn), 'nostatus')).lower()
             p2_final_status = (p2_status_by_turn.get(last_turn) or p2_status_by_turn.get(max(p2_status_by_turn.keys(), default=last_turn), 'nostatus')).lower()
             features[f'p1_final_status_{s}'] = int(p1_final_status == s)
@@ -1113,8 +1040,8 @@ def create_simple_features(data):
             return len(covered_types)
         
         features['p1_type_coverage'] = calculate_type_coverage(p1_team)
-        features['p2_type_coverage'] = calculate_type_coverage(p2_team) if p2_team else 0
-        features['type_coverage_diff'] = features['p1_type_coverage'] - features['p2_type_coverage']
+        p2_type_coverage = calculate_type_coverage(p2_team) if p2_team else 0
+        features['type_coverage_diff'] = features['p1_type_coverage'] - p2_type_coverage
         
         # 10. Defensive Type Coverage - How many types resist common attacking types
         def calculate_defensive_coverage(team):
@@ -1134,8 +1061,8 @@ def create_simple_features(data):
             return resistance_count
         
         features['p1_defensive_coverage'] = calculate_defensive_coverage(p1_team)
-        features['p2_defensive_coverage'] = calculate_defensive_coverage(p2_team) if p2_team else 0
-        
+        p2_defensive_coverage = calculate_defensive_coverage(p2_team) if p2_team else 0
+
         # 11. Speed Tier Advantages - How many opponent pokemon are outsped
         def count_speed_advantages(team1, team2):
             """Count how many pokemon in team2 are slower than each pokemon in team1"""
@@ -1151,15 +1078,15 @@ def create_simple_features(data):
             return advantage_count
         
         if p2_team:
-            features['p1_speed_advantages'] = count_speed_advantages(p1_team, p2_team)
-            features['p2_speed_advantages'] = count_speed_advantages(p2_team, p1_team)
-            features['speed_advantage_diff'] = features['p1_speed_advantages'] - features['p2_speed_advantages']
+            p1_speed_advantages = count_speed_advantages(p1_team, p2_team)
+            p2_speed_advantages = count_speed_advantages(p2_team, p1_team)
         else:
-            features['p1_speed_advantages'] = 0
-            features['p2_speed_advantages'] = 0
-            features['speed_advantage_diff'] = 0
+            p1_speed_advantages = 0
+            p2_speed_advantages = 0
+            speed_advantage_diff = 0
         
-        # 12. Stat Balance/Diversity - Coefficient of variation for offensive stats
+
+         # 12. Stat Balance/Diversity - Coefficient of variation for offensive stats
         def calculate_stat_diversity(team):
             """Calculate how balanced/diverse the team's stats are"""
             if not team:
@@ -1174,22 +1101,9 @@ def create_simple_features(data):
             # Coefficient of variation
             return float(np.std(all_offensive_stats) / np.mean(all_offensive_stats))
         
-        features['p1_stat_diversity'] = calculate_stat_diversity(p1_team)
-        features['p2_stat_diversity'] = calculate_stat_diversity(p2_team) if p2_team else 0.0
+        p1_stat_diversity = calculate_stat_diversity(p1_team)
+        p2_stat_diversity = calculate_stat_diversity(p2_team) if p2_team else 0.0
         
-        # 13. Physical vs Special Balance
-        def calculate_physical_special_ratio(team):
-            """Calculate ratio of physical to special attack"""
-            if not team:
-                return 1.0
-            total_atk = sum(p.get('base_stats', {}).get('atk', 0) for p in team)
-            total_spa = sum(p.get('base_stats', {}).get('spa', 0) for p in team)
-            if total_spa == 0:
-                return 10.0 if total_atk > 0 else 1.0
-            return float(total_atk / total_spa)
-        
-        features['p1_phys_spec_ratio'] = calculate_physical_special_ratio(p1_team)
-        features['p2_phys_spec_ratio'] = calculate_physical_special_ratio(p2_team) if p2_team else 1.0
         
         # 14. Momentum Features - Consecutive turns maintaining advantage
         def calculate_momentum_streaks(hp_by_turn, opp_hp_by_turn):
@@ -1229,30 +1143,6 @@ def create_simple_features(data):
         features['p2_avg_momentum_streak'] = p2_avg_streak
         features['momentum_streak_diff'] = p1_max_streak - p2_max_streak
         
-        # 15. Pressure Features - Damage dealt in critical moments (when opponent HP < 50%)
-        def calculate_pressure_damage(timeline, player_prefix):
-            """Calculate damage dealt when opponent was below 50% HP"""
-            if not timeline:
-                return 0.0
-            
-            pressure_damage = 0.0
-            opp_prefix = 'p2' if player_prefix == 'p1' else 'p1'
-            
-            for event in timeline:
-                if event.get('event_type') == 'damage':
-                    target = event.get('target', '')
-                    if target.startswith(opp_prefix):
-                        # Check if target was below 50% HP
-                        hp_percent = event.get('hp_percent_after', 100)
-                        if hp_percent < 50:
-                            damage = event.get('damage', 0)
-                            pressure_damage += damage
-            
-            return float(pressure_damage)
-        
-        features['p1_pressure_damage'] = calculate_pressure_damage(timeline, 'p1')
-        features['p2_pressure_damage'] = calculate_pressure_damage(timeline, 'p2')
-        
         # 16. Early Game Dominance (first 5 turns)
         def calculate_early_game_performance(hp_by_turn):
             """Calculate average HP in early game (turns 1-5)"""
@@ -1281,132 +1171,24 @@ def create_simple_features(data):
         features['p2_late_game_hp'] = p2_late_hp
         features['late_game_hp_advantage'] = p1_late_hp - p2_late_hp
         
-        # 18. Switch Pressure - Switches forced under disadvantageous conditions
-        def count_defensive_switches(timeline, player_prefix):
-            """Count switches that happened when player HP was low"""
-            if not timeline:
-                return 0
-            
-            defensive_switches = 0
-            for i, event in enumerate(timeline):
-                if event.get('event_type') == 'switch':
-                    switcher = event.get('player', '')
-                    if switcher.startswith(player_prefix):
-                        # Check HP before switch
-                        if i > 0:
-                            prev_event = timeline[i-1]
-                            if prev_event.get('event_type') == 'damage':
-                                target = prev_event.get('target', '')
-                                if target.startswith(player_prefix):
-                                    hp_after = prev_event.get('hp_percent_after', 100)
-                                    if hp_after < 30:  # Low HP switch = defensive
-                                        defensive_switches += 1
-            
-            return defensive_switches
-        
-        features['p1_defensive_switches'] = count_defensive_switches(timeline, 'p1')
-        features['p2_defensive_switches'] = count_defensive_switches(timeline, 'p2')
-        
-        # 19. Critical Hit Potential (based on speed advantages in lead)
-        if p1_lead and p2_lead:
-            p1_lead_speed = p1_lead.get('base_stats', {}).get('spe', 0)
-            p2_lead_speed = p2_lead.get('base_stats', {}).get('spe', 0)
-            speed_ratio = p1_lead_speed / p2_lead_speed if p2_lead_speed > 0 else 1.0
-            features['lead_speed_ratio'] = float(speed_ratio)
-            features['lead_has_speed_advantage'] = int(speed_ratio > 1.1)  # 10% faster
-        else:
-            features['lead_speed_ratio'] = 1.0
-            features['lead_has_speed_advantage'] = 0
-        
         # 20. Team Synergy Score - Type coverage + defensive coverage + speed distribution
         features['p1_team_synergy'] = (
             features['p1_type_coverage'] * 0.3 +
             features['p1_defensive_coverage'] * 0.3 +
-            features['p1_stat_diversity'] * 10 +  # Scale up since it's a small number
-            features['p1_speed_advantages'] * 0.2
+            p1_stat_diversity * 10 +  # Scale up since it's a small number
+            p1_speed_advantages * 0.2
         )
         
-        features['p2_team_synergy'] = (
-            features['p2_type_coverage'] * 0.3 +
-            features['p2_defensive_coverage'] * 0.3 +
-            features['p2_stat_diversity'] * 10 +
-            features['p2_speed_advantages'] * 0.2
+        p2_team_synergy = (
+            p2_type_coverage * 0.3 +
+            p2_defensive_coverage * 0.3 +
+            p2_stat_diversity * 10 +
+            p2_speed_advantages * 0.2
         )
         
-        features['team_synergy_diff'] = features['p1_team_synergy'] - features['p2_team_synergy']
+        features['team_synergy_diff'] = features['p1_team_synergy'] - p2_team_synergy
 
         # === MORE ADVANCED FEATURES ===
-        
-        # 21. Damage Concentration - How concentrated is damage on few pokemon vs spread across team
-        def calculate_damage_concentration(timeline, player_prefix):
-            """Calculate how concentrated damage is (Gini coefficient style)"""
-            if not timeline:
-                return 0.0
-            
-            opp_prefix = 'p2' if player_prefix == 'p1' else 'p1'
-            damage_by_target = {}
-            
-            for event in timeline:
-                if event.get('event_type') == 'damage':
-                    attacker = event.get('attacker', '')
-                    target = event.get('target', '')
-                    if attacker.startswith(player_prefix) and target.startswith(opp_prefix):
-                        damage = event.get('damage', 0)
-                        target_name = target.split(':')[0] if ':' in target else target
-                        damage_by_target[target_name] = damage_by_target.get(target_name, 0) + damage
-            
-            if not damage_by_target:
-                return 0.0
-            
-            damages = list(damage_by_target.values())
-            total_damage = sum(damages)
-            if total_damage == 0:
-                return 0.0
-            
-            # Concentration score: max damage / total damage (higher = more concentrated)
-            return float(max(damages) / total_damage)
-        
-        features['p1_damage_concentration'] = calculate_damage_concentration(timeline, 'p1')
-        features['p2_damage_concentration'] = calculate_damage_concentration(timeline, 'p2')
-        
-        # 22. Comeback Potential - HP recovery after being below 25%
-        def calculate_comeback_score(hp_by_turn):
-            """Detect if player recovered HP after being critically low"""
-            turns = sorted(hp_by_turn.keys())
-            if not turns:
-                return 0.0
-            
-            comeback_count = 0
-            was_critical = False
-            
-            for turn in turns:
-                hp = hp_by_turn.get(turn, 0)
-                if hp < 25:
-                    was_critical = True
-                elif was_critical and hp > 40:  # Recovered significantly
-                    comeback_count += 1
-                    was_critical = False
-            
-            return float(comeback_count)
-        
-        features['p1_comeback_count'] = calculate_comeback_score(p1_hp_by_turn)
-        features['p2_comeback_count'] = calculate_comeback_score(p2_hp_by_turn)
-        
-        # 23. First-Move Advantage - Who attacked first and their success
-        def get_first_attacker(timeline):
-            """Get who attacked first in the battle"""
-            for event in timeline:
-                if event.get('event_type') == 'damage':
-                    attacker = event.get('attacker', '')
-                    if attacker.startswith('p1'):
-                        return 1
-                    elif attacker.startswith('p2'):
-                        return 2
-            return 0
-        
-        first_attacker = get_first_attacker(timeline)
-        features['p1_attacked_first'] = int(first_attacker == 1)
-        features['p2_attacked_first'] = int(first_attacker == 2)
         
         # 24. Turn Efficiency - Damage per turn ratio
         battle_turns = len(set(e.get('turn', 0) for e in timeline if e.get('turn', 0) > 0))
@@ -1422,25 +1204,6 @@ def create_simple_features(data):
             if features['p2_damage_per_turn'] > 0 else 1.0
         )
         
-        # 25. Status Timing - When was status inflicted (early/mid/late game)
-        def calculate_status_timing(timeline, player_prefix):
-            """Calculate average turn when status was inflicted"""
-            status_turns = []
-            opp_prefix = 'p2' if player_prefix == 'p1' else 'p1'
-            
-            for event in timeline:
-                if event.get('event_type') == 'status':
-                    target = event.get('target', '')
-                    if target.startswith(opp_prefix):
-                        turn = event.get('turn', 0)
-                        if turn > 0:
-                            status_turns.append(turn)
-            
-            return float(np.mean(status_turns)) if status_turns else 0.0
-        
-        features['p1_avg_status_timing'] = calculate_status_timing(timeline, 'p1')
-        features['p2_avg_status_timing'] = calculate_status_timing(timeline, 'p2')
-        
         # 26. HP Stability - How stable was HP throughout battle (low variance = stable)
         def calculate_hp_stability(hp_by_turn):
             """Lower variance = more stable HP"""
@@ -1452,32 +1215,6 @@ def create_simple_features(data):
         features['p1_hp_stability'] = calculate_hp_stability(p1_hp_by_turn)
         features['p2_hp_stability'] = calculate_hp_stability(p2_hp_by_turn)
         
-        # 27. Offensive Pressure Windows - Consecutive turns with damage
-        def calculate_pressure_windows(timeline, player_prefix):
-            """Count consecutive attack sequences"""
-            turns = sorted(set(e.get('turn', 0) for e in timeline if e.get('turn', 0) > 0))
-            damage_turns = set()
-            
-            for event in timeline:
-                if event.get('event_type') == 'damage':
-                    attacker = event.get('attacker', '')
-                    if attacker.startswith(player_prefix):
-                        damage_turns.add(event.get('turn', 0))
-            
-            max_consecutive = 0
-            current_consecutive = 0
-            
-            for turn in turns:
-                if turn in damage_turns:
-                    current_consecutive += 1
-                    max_consecutive = max(max_consecutive, current_consecutive)
-                else:
-                    current_consecutive = 0
-            
-            return max_consecutive
-        
-        features['p1_max_pressure_window'] = calculate_pressure_windows(timeline, 'p1')
-        features['p2_max_pressure_window'] = calculate_pressure_windows(timeline, 'p2')
         
         # 28. Type Weakness Exploitation - How well did each player exploit weaknesses
         features['p1_weakness_exploitation'] = (
@@ -1505,55 +1242,7 @@ def create_simple_features(data):
         else:
             features['p1_late_hp_remaining'] = 0.0
         
-        # 30. Team Depth Usage - How many different pokemon were used
-        p1_active_pokemon = set()
-        p2_active_pokemon = set()
-        
-        for event in timeline:
-            if event.get('event_type') in ['damage', 'switch', 'status']:
-                attacker = event.get('attacker', '')
-                target = event.get('target', '')
-                
-                if attacker.startswith('p1'):
-                    pokemon_name = attacker.split(':')[0] if ':' in attacker else attacker
-                    p1_active_pokemon.add(pokemon_name)
-                elif attacker.startswith('p2'):
-                    pokemon_name = attacker.split(':')[0] if ':' in attacker else attacker
-                    p2_active_pokemon.add(pokemon_name)
-                
-                if target.startswith('p1'):
-                    pokemon_name = target.split(':')[0] if ':' in target else target
-                    p1_active_pokemon.add(pokemon_name)
-                elif target.startswith('p2'):
-                    pokemon_name = target.split(':')[0] if ':' in target else target
-                    p2_active_pokemon.add(pokemon_name)
-        
-        features['p1_team_depth_used'] = len(p1_active_pokemon)
-        features['p2_team_depth_used'] = len(p2_active_pokemon)
-        features['team_depth_diff'] = features['p1_team_depth_used'] - features['p2_team_depth_used']
-        
-        # 31. Switching Strategy Score - Balance between aggressive and defensive switches
-        total_switches_p1 = features.get('p1_switches', 0)
-        defensive_switches_p1 = features.get('p1_defensive_switches', 0)
-        
-        if total_switches_p1 > 0:
-            features['p1_aggressive_switch_ratio'] = (
-                (total_switches_p1 - defensive_switches_p1) / total_switches_p1
-            )
-        else:
-            features['p1_aggressive_switch_ratio'] = 0.0
-        
-        total_switches_p2 = features.get('p2_switches', 0)
-        defensive_switches_p2 = features.get('p2_defensive_switches', 0)
-        
-        if total_switches_p2 > 0:
-            features['p2_aggressive_switch_ratio'] = (
-                (total_switches_p2 - defensive_switches_p2) / total_switches_p2
-            )
-        else:
-            features['p2_aggressive_switch_ratio'] = 0.0
-        
-        # 32. Battle Control Score - Combined metric of momentum, damage, and HP advantage
+        # 32. Battle Control Score - Combined metric of momentum, damage, and HP advantage (strong feature)
         features['p1_battle_control'] = (
             features.get('p1_max_momentum_streak', 0) * 0.3 +
             features.get('p1_turns_with_hp_lead', 0) * 0.3 +
@@ -1576,23 +1265,6 @@ def create_simple_features(data):
         
         features['battle_control_diff'] = features['p1_battle_control'] - features['p2_battle_control']
         
-        # 33. Advanced Type Matchup Score - Weighted by base stats
-        if p1_team and p2_team:
-            p1_weighted_type_score = 0.0
-            for p1_mon in p1_team:
-                p1_types = [t.lower() for t in p1_mon.get('types', []) if isinstance(t, str)]
-                p1_atk = p1_mon.get('base_stats', {}).get('atk', 0)
-                p1_spa = p1_mon.get('base_stats', {}).get('spa', 0)
-                p1_power = max(p1_atk, p1_spa)
-                
-                for p2_mon in p2_team:
-                    p2_types = [t.lower() for t in p2_mon.get('types', []) if isinstance(t, str)]
-                    type_mult = average_type_multiplier(p1_types, p2_types)
-                    p1_weighted_type_score += (type_mult - 1.0) * p1_power
-            
-            features['p1_weighted_type_advantage'] = float(p1_weighted_type_score / 1000)  # Scale down
-        else:
-            features['p1_weighted_type_advantage'] = 0.0
         
         # 34. Critical Moment Performance - Performance in close HP situations
         def calculate_clutch_performance(hp_by_turn, opp_hp_by_turn, damage_dealt):
@@ -1633,11 +1305,6 @@ def create_simple_features(data):
             'persian', 'charizard'
         ]
         
-        # 1. Binary presence features for top Pokemon
-        for pokemon in top_pokemon:
-            features[f'p1_has_{pokemon}'] = int(pokemon in p1_pokemon_names)
-            features[f'p2_lead_is_{pokemon}'] = int(pokemon == p2_lead_name)
-        
         # 2. Tier counts
         top_tier_s = ['tauros', 'snorlax', 'chansey', 'exeggutor', 'alakazam', 'starmie']
         top_tier_a = ['jynx', 'gengar', 'zapdos', 'rhydon', 'cloyster']
@@ -1655,19 +1322,6 @@ def create_simple_features(data):
         features['p1_wall_count'] = sum(1 for p in walls if p in p1_pokemon_names)
         features['p2_lead_is_sweeper'] = int(p2_lead_name in sweepers)
         features['p2_lead_is_wall'] = int(p2_lead_name in walls)
-        
-        # 4. Known matchup counters
-        if 'alakazam' in p1_pokemon_names:
-            alakazam_counters = ['chansey', 'snorlax', 'starmie', 'exeggutor']
-            features['p1_alakazam_vs_counter'] = int(p2_lead_name in alakazam_counters)
-        else:
-            features['p1_alakazam_vs_counter'] = 0
-        
-        if 'tauros' in p1_pokemon_names:
-            tauros_counters = ['rhydon', 'golem', 'gengar', 'cloyster']
-            features['p1_tauros_vs_counter'] = int(p2_lead_name in tauros_counters)
-        else:
-            features['p1_tauros_vs_counter'] = 0
         
         # 5. Team synergy features
         has_tauros = 'tauros' in p1_pokemon_names
@@ -1688,7 +1342,6 @@ def create_simple_features(data):
         
         # 7. Lead quality
         common_leads = ['starmie', 'alakazam', 'jynx', 'gengar', 'tauros', 'exeggutor']
-        features['p1_has_common_lead'] = int(any(p in common_leads for p in p1_pokemon_names))
         features['p2_lead_is_common'] = int(p2_lead_name in common_leads)
         
         # ============================================

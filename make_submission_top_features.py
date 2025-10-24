@@ -18,7 +18,7 @@ from load_data import load_test_data
 from features import create_simple_features, add_interaction_features
 
 FEATURES_CSV = os.path.join('reports', 'feature_importances.csv')
-DEFAULT_TOP_K = 100
+DEFAULT_TOP_K = 300
 MODEL_DIR = 'models'
 TEST_PATH = os.path.join('dataset', 'test.jsonl')
 
@@ -33,7 +33,11 @@ def load_top_features(top_k=DEFAULT_TOP_K):
                     sel = df[df['selected'] == True]
                     if not sel.empty:
                         df_top = sel.sort_values('ranking', ascending=True)
+                        if top_k == 0:
+                            return [f for f in df_top['feature'].tolist()]
                         return [f for f in df_top['feature'].tolist()[:top_k]]
+                if top_k == 0:
+                    return [f for f in df['feature'].tolist()]
                 return [f for f in df['feature'].tolist()[:top_k]]
         except Exception as e:
             print(f'Warning: could not read {FEATURES_CSV}: {e}')
