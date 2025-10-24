@@ -210,6 +210,69 @@ def create_simple_features(data):
         p1_fainted = set()
         p2_fainted = set()
 
+        # === NEW: Entry Hazard Tracking ===
+        # Track which entry hazards are active on each side and for how many turns
+        # Hazard moves: Stealth Rock, Spikes, Toxic Spikes, Sticky Web
+        hazard_moves = {
+            'stealth rock': 'stealthrock',
+            'spikes': 'spikes',
+            'toxic spikes': 'toxicspikes',
+            'sticky web': 'stickyweb',
+            'stealthrock': 'stealthrock',
+            'toxicspikes': 'toxicspikes',
+            'stickyweb': 'stickyweb'
+        }
+        
+        # Track hazards on each side: {hazard_name: turn_activated}
+        p1_hazards_active = {}  # Hazards P1 set on P2's side
+        p2_hazards_active = {}  # Hazards P2 set on P1's side
+        
+        # === NEW: Weather/Terrain Tracking ===
+        # Track active weather and terrain conditions
+        weather_conditions = {
+            'sun': 'sun', 'rain': 'rain', 'sandstorm': 'sandstorm', 
+            'hail': 'hail', 'harsh sunshine': 'sun', 'heavy rain': 'rain',
+            'sunlight': 'sun', 'raindance': 'rain'
+        }
+        terrain_conditions = {
+            'electric terrain': 'electric', 'grassy terrain': 'grassy',
+            'misty terrain': 'misty', 'psychic terrain': 'psychic',
+            'electricterrain': 'electric', 'grassyterrain': 'grassy',
+            'mistyterrain': 'misty', 'psychicterrain': 'psychic'
+        }
+        
+        # Track weather/terrain by turn: {turn: condition_type}
+        weather_by_turn = {}
+        terrain_by_turn = {}
+        
+        # Track who set the weather/terrain (for control features)
+        weather_setter_by_turn = {}  # {turn: 'p1' or 'p2'}
+        terrain_setter_by_turn = {}  # {turn: 'p1' or 'p2'}
+        
+        # === NEW: Revenge Kill Tracking ===
+        # Track when a pokemon faints and who KO'd it, then check if next pokemon KOs that attacker
+        p1_last_faint_turn = None  # Turn when P1 last fainted
+        p2_last_faint_turn = None  # Turn when P2 last fainted
+        p1_last_faint_attacker = None  # P2's pokemon that KO'd P1's last fainted mon
+        p2_last_faint_attacker = None  # P1's pokemon that KO'd P2's last fainted mon
+        p1_revenge_kills = 0
+        p2_revenge_kills = 0
+
+        # === NEW: Critical Hit Tracking ===
+        # Track suspected critical hits by detecting unusually high damage
+        # Critical hits deal 1.5x damage (Gen 6+), so we look for larger-than-expected HP drops
+        p1_suspected_crits = 0
+        p2_suspected_crits = 0
+        
+        # === NEW: Move Accuracy Tracking ===
+        # Track move accuracy to measure risk tolerance
+        p1_move_accuracies = []  # List of accuracy values for all P1 moves
+        p2_move_accuracies = []  # List of accuracy values for all P2 moves
+        p1_low_accuracy_moves = 0  # Count of moves with <90% accuracy
+        p2_low_accuracy_moves = 0
+        p1_total_moves = 0
+        p2_total_moves = 0
+
         # Map turns for quick lookup
         timeline_by_turn = {int(entry.get('turn', i+1)): entry for i, entry in enumerate(timeline)}
 
@@ -343,6 +406,115 @@ def create_simple_features(data):
                         cum['p2_notvery'] += 1
                     else:
                         cum['p2_normal'] += 1
+
+                # === NEW: Track Entry Hazards ===
+                # Check if moves set hazards
+                if p1_move and isinstance(p1_move, dict):
+                    move_name = str(p1_move.get('name', '')).lower()
+                    if move_name in hazard_moves:
+                        hazard_type = hazard_moves[move_name]
+                        p1_hazards_active[hazard_type] = t  # P1 sets hazard on P2's side
+                
+                if p2_move and isinstance(p2_move, dict):
+                    move_name = str(p2_move.get('name', '')).lower()
+                    if move_name in hazard_moves:
+                        hazard_type = hazard_moves[move_name]
+                        p2_hazards_active[hazard_type] = t  # P2 sets hazard on P1's side
+                
+                # === NEW: Track Weather and Terrain ===
+                # Check for weather-setting moves or abilities
+                if p1_move and isinstance(p1_move, dict):
+                    move_name = str(p1_move.get('name', '')).lower()
+                    # Check for weather moves
+                    if 'sunny day' in move_name or 'sun' in move_name:
+                        weather_by_turn[t] = 'sun'
+                        weather_setter_by_turn[t] = 'p1'
+                    elif 'rain dance' in move_name or 'rain' in move_name:
+                        weather_by_turn[t] = 'rain'
+                        weather_setter_by_turn[t] = 'p1'
+                    elif 'sandstorm' in move_name:
+                        weather_by_turn[t] = 'sandstorm'
+                        weather_setter_by_turn[t] = 'p1'
+                    elif 'hail' in move_name:
+                        weather_by_turn[t] = 'hail'
+                        weather_setter_by_turn[t] = 'p1'
+                    # Check for terrain moves
+                    elif 'electric terrain' in move_name:
+                        terrain_by_turn[t] = 'electric'
+                        terrain_setter_by_turn[t] = 'p1'
+                    elif 'grassy terrain' in move_name:
+                        terrain_by_turn[t] = 'grassy'
+                        terrain_setter_by_turn[t] = 'p1'
+                    elif 'misty terrain' in move_name:
+                        terrain_by_turn[t] = 'misty'
+                        terrain_setter_by_turn[t] = 'p1'
+                    elif 'psychic terrain' in move_name:
+                        terrain_by_turn[t] = 'psychic'
+                        terrain_setter_by_turn[t] = 'p1'
+                
+                if p2_move and isinstance(p2_move, dict):
+                    move_name = str(p2_move.get('name', '')).lower()
+                    # Check for weather moves
+                    if 'sunny day' in move_name or 'sun' in move_name:
+                        weather_by_turn[t] = 'sun'
+                        weather_setter_by_turn[t] = 'p2'
+                    elif 'rain dance' in move_name or 'rain' in move_name:
+                        weather_by_turn[t] = 'rain'
+                        weather_setter_by_turn[t] = 'p2'
+                    elif 'sandstorm' in move_name:
+                        weather_by_turn[t] = 'sandstorm'
+                        weather_setter_by_turn[t] = 'p2'
+                    elif 'hail' in move_name:
+                        weather_by_turn[t] = 'hail'
+                        weather_setter_by_turn[t] = 'p2'
+                    # Check for terrain moves
+                    elif 'electric terrain' in move_name:
+                        terrain_by_turn[t] = 'electric'
+                        terrain_setter_by_turn[t] = 'p2'
+                    elif 'grassy terrain' in move_name:
+                        terrain_by_turn[t] = 'grassy'
+                        terrain_setter_by_turn[t] = 'p2'
+                    elif 'misty terrain' in move_name:
+                        terrain_by_turn[t] = 'misty'
+                        terrain_setter_by_turn[t] = 'p2'
+                    elif 'psychic terrain' in move_name:
+                        terrain_by_turn[t] = 'psychic'
+                        terrain_setter_by_turn[t] = 'p2'
+                
+                    
+
+                
+                # === NEW: Track Move Accuracy ===
+                # Record accuracy of moves used to measure risk tolerance
+                if p1_move and isinstance(p1_move, dict) and p1_move.get('name'):
+                    p1_total_moves += 1
+                    # Get accuracy (default to 100 if not specified, as many moves have perfect accuracy)
+                    accuracy = p1_move.get('accuracy', 100)
+                    if accuracy and accuracy != 'true':  # Some moves have accuracy: true (always hits)
+                        try:
+                            acc_val = float(accuracy)
+                            p1_move_accuracies.append(acc_val)
+                            if acc_val < 90.0:
+                                p1_low_accuracy_moves += 1
+                        except (ValueError, TypeError):
+                            # If accuracy is 'true' or invalid, assume 100%
+                            p1_move_accuracies.append(100.0)
+                    else:
+                        p1_move_accuracies.append(100.0)
+                
+                if p2_move and isinstance(p2_move, dict) and p2_move.get('name'):
+                    p2_total_moves += 1
+                    accuracy = p2_move.get('accuracy', 100)
+                    if accuracy and accuracy != 'true':
+                        try:
+                            acc_val = float(accuracy)
+                            p2_move_accuracies.append(acc_val)
+                            if acc_val < 90.0:
+                                p2_low_accuracy_moves += 1
+                        except (ValueError, TypeError):
+                            p2_move_accuracies.append(100.0)
+                    else:
+                        p2_move_accuracies.append(100.0)
 
                 # --- Stat boosts: record active boosts for each stage (if available) ---
                 p1_boosts = entry.get('p1_pokemon_state', {}).get('boosts', {}) or {}
@@ -791,6 +963,164 @@ def create_simple_features(data):
         features['p1_switches'] = count_switches(p1_name_by_turn)
         features['p2_switches'] = count_switches(p2_name_by_turn)
 
+        # === Counter-switch success rate ===
+        # For each switch by a player, check if the incoming pokemon's types are super-effective
+        # against the opponent's active pokemon at that turn.
+        def counter_switch_success_rate(name_by_turn, opp_name_by_turn, own_type_map, opp_type_map, default_opp_types):
+            turns = sorted(name_by_turn.keys())
+            if not turns:
+                return 0.0, 0
+            total_switches = 0
+            successful = 0
+            prev = name_by_turn.get(turns[0], '')
+            for tt in turns[1:]:
+                cur = name_by_turn.get(tt, prev)
+                if cur != prev and cur != '' and prev != '':
+                    total_switches += 1
+                    # incoming pokemon types
+                    incoming_types = own_type_map.get(cur, [])
+                    # opponent active pokemon at same turn
+                    opp_name = opp_name_by_turn.get(tt, '')
+                    opp_types = opp_type_map.get(opp_name, []) or default_opp_types
+                    # if any combination yields multiplier >1 => successful counter
+                    if incoming_types and opp_types:
+                        mult = average_type_multiplier(incoming_types, opp_types)
+                        if mult > 1.0:
+                            successful += 1
+                prev = cur
+            rate = float(successful) / float(total_switches) if total_switches > 0 else 0.0
+            return rate, total_switches
+
+        p1_counter_rate, p1_counter_count = counter_switch_success_rate(
+            p1_name_by_turn, p2_name_by_turn, p1_type_map, p2_type_map, p2_types
+        )
+        p2_counter_rate, p2_counter_count = counter_switch_success_rate(
+            p2_name_by_turn, p1_name_by_turn, p2_type_map, p1_type_map, p1_types
+        )
+
+        features['p1_counter_switch_success_rate'] = p1_counter_rate
+        # features['p2_counter_switch_success_rate'] = p2_counter_rate
+        features['p1_counter_switchs'] = int(p1_counter_count)
+        features['p2_counter_switchs'] = int(p2_counter_count)
+
+        # === Threat Score & Threat Management ===
+        # For each turn, compute how threatening the active pokemon is to the opponent's remaining team.
+        # Threat score for active pokemon = average of max type multiplier vs each known opponent pokemon types.
+        def compute_turn_threat(active_name_by_turn, own_type_map, opp_team_map, opp_seen_names, default_opp_types):
+            turns = sorted(active_name_by_turn.keys())
+            if not turns:
+                return []
+            threat_by_turn = []
+            # Build list of opponent known pokemon names (from team details); if empty, use default types
+            opp_known_names = list(opp_team_map.keys()) if opp_team_map else []
+            for tt in turns:
+                active_name = active_name_by_turn.get(tt, '')
+                active_types = own_type_map.get(active_name, [])
+                if not active_types:
+                    # fallback to neutral threat
+                    threat_by_turn.append(1.0)
+                    continue
+                # evaluate against each opponent known pokemon types
+                opp_types_list = []
+                if opp_known_names:
+                    for on in opp_known_names:
+                        opp_types_list.append(opp_team_map.get(on, []) or default_opp_types)
+                else:
+                    opp_types_list.append(default_opp_types)
+
+                # for each opponent mon, compute max multiplier of active_types vs that mon (if multiple attacker types)
+                per_opp_scores = []
+                for opp_t in opp_types_list:
+                    per_opp_scores.append(float(average_type_multiplier(active_types, opp_t)))
+
+                # threat is average across opponent mons
+                if per_opp_scores:
+                    threat_by_turn.append(float(np.mean(per_opp_scores)))
+                else:
+                    threat_by_turn.append(1.0)
+
+            return threat_by_turn
+
+        p1_threats = compute_turn_threat(p1_name_by_turn, p1_type_map, p2_type_map if p2_team else {}, set(), p2_types)
+        p2_threats = compute_turn_threat(p2_name_by_turn, p2_type_map, p1_type_map if p1_team else {}, set(), p1_types)
+
+        features['p1_avg_threat_score'] = float(np.mean(p1_threats)) if p1_threats else 1.0
+        # features['p2_avg_threat_score'] = float(np.mean(p2_threats)) if p2_threats else 1.0
+
+        # === NEW: Entry Hazard Features ===
+        # Calculate hazard uptime (turns hazards were active)
+        p1_hazard_uptime = 0  # Turns P1's hazards were active on P2's side
+        p2_hazard_uptime = 0  # Turns P2's hazards were active on P1's side
+        
+        for hazard, set_turn in p1_hazards_active.items():
+            # Hazard remains active from set_turn to end of battle (turn 30)
+            p1_hazard_uptime += max(0, max_turns - set_turn + 1)
+        
+        for hazard, set_turn in p2_hazards_active.items():
+            p2_hazard_uptime += max(0, max_turns - set_turn + 1)
+        
+       
+        # Estimate hazard damage based on number of switches and hazard types
+        # Stealth Rock: ~12.5% avg, Spikes: ~12.5% per layer, Toxic Spikes: status damage
+        p1_hazard_damage_est = 0.0
+        p2_hazard_damage_est = 0.0
+        
+        # For each switch by P2, they take damage from P1's hazards
+        p2_switch_count = features.get('p2_switches', 0)
+        if 'stealthrock' in p1_hazards_active:
+            p1_hazard_damage_est += p2_switch_count * 12.5  # Average % damage
+        if 'spikes' in p1_hazards_active:
+            p1_hazard_damage_est += p2_switch_count * 12.5  # Assume 1 layer
+        
+        # For each switch by P1, they take damage from P2's hazards
+        p1_switch_count = features.get('p1_switches', 0)
+        if 'stealthrock' in p2_hazards_active:
+            p2_hazard_damage_est += p1_switch_count * 12.5
+        if 'spikes' in p2_hazards_active:
+            p2_hazard_damage_est += p1_switch_count * 12.5
+   
+        # === NEW: Weather and Terrain Control Features ===
+        # Count turns each weather/terrain was active
+        weather_uptime = {'sun': 0, 'rain': 0, 'sandstorm': 0, 'hail': 0}
+        terrain_uptime = {'electric': 0, 'grassy': 0, 'misty': 0, 'psychic': 0}
+        
+        # Weather typically lasts 5 turns (8 with item)
+        for turn, weather in weather_by_turn.items():
+            # Assume 5 turn duration from activation
+            duration = min(5, max_turns - turn + 1)
+            weather_uptime[weather] = weather_uptime.get(weather, 0) + duration
+        
+        # Terrain lasts 5 turns (8 with item)
+        for turn, terrain in terrain_by_turn.items():
+            duration = min(5, max_turns - turn + 1)
+            terrain_uptime[terrain] = terrain_uptime.get(terrain, 0) + duration
+        
+        # Weather control: count turns where player's set weather was beneficial
+        # Simplified: just count who set weather/terrain more often
+        p1_weather_control_turns = sum(1 for setter in weather_setter_by_turn.values() if setter == 'p1')
+        p2_weather_control_turns = sum(1 for setter in weather_setter_by_turn.values() if setter == 'p2')
+        p1_terrain_control_turns = sum(1 for setter in terrain_setter_by_turn.values() if setter == 'p1')
+        p2_terrain_control_turns = sum(1 for setter in terrain_setter_by_turn.values() if setter == 'p2')
+        
+        features['p1_weather_control_turns'] = int(p1_weather_control_turns)
+        features['p2_weather_control_turns'] = int(p2_weather_control_turns)
+    
+        # Total field control (weather + terrain)
+        features['p1_field_control_turns'] = int(p1_weather_control_turns + p1_terrain_control_turns)
+        features['p2_field_control_turns'] = int(p2_weather_control_turns + p2_terrain_control_turns)
+        features['field_control_diff'] = int(features['p1_field_control_turns'] - features['p2_field_control_turns'])
+        # === NEW: Move Accuracy Features (High-Risk Move Preference) ===
+        # Average move accuracy measures risk tolerance
+        features['p1_avg_move_accuracy'] = float(np.mean(p1_move_accuracies)) if p1_move_accuracies else 100.0
+        features['p2_avg_move_accuracy'] = float(np.mean(p2_move_accuracies)) if p2_move_accuracies else 100.0
+        features['avg_move_accuracy_diff'] = float(features['p1_avg_move_accuracy'] - features['p2_avg_move_accuracy'])
+        
+        # Count of low-accuracy moves (<90%) indicates aggressive/risky playstyle
+        features['p1_low_accuracy_move_count'] = int(p1_low_accuracy_moves)
+        features['p2_low_accuracy_move_count'] = int(p2_low_accuracy_moves)
+        features['low_accuracy_move_diff'] = int(p1_low_accuracy_moves - p2_low_accuracy_moves)
+        
+        # === NEW: Move Effectiveness Features ===
         # Move effectiveness totals (we have cumulative per-turn values; use final cum values)
         features['p1_moves_super_total'] = int(cum.get('p1_super', 0))
         features['p1_moves_normal_total'] = int(cum.get('p1_normal', 0))
