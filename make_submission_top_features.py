@@ -17,7 +17,6 @@ import pandas as pd
 from load_data import load_test_data
 from features import create_simple_features, add_interaction_features
 
-FEATURES_CSV = os.path.join('reports', 'feature_importances.csv')
 DEFAULT_TOP_K = 100
 MODEL_DIR = 'models'
 TEST_PATH = os.path.join('dataset', 'test.jsonl')
@@ -28,12 +27,15 @@ def load_top_features(top_k=DEFAULT_TOP_K):
         try:
             df = pd.read_csv(FEATURES_CSV)
             if 'feature' in df.columns:
-                # RFE-style output
+                # Handle different feature importance formats
                 if 'selected' in df.columns and 'ranking' in df.columns:
                     sel = df[df['selected'] == True]
                     if not sel.empty:
                         df_top = sel.sort_values('ranking', ascending=True)
                         return [f for f in df_top['feature'].tolist()[:top_k]]
+                elif 'importance' in df.columns:
+                    df_top = df.sort_values('importance', ascending=False)
+                    return [f for f in df_top['feature'].tolist()[:top_k]]
                 return [f for f in df['feature'].tolist()[:top_k]]
         except Exception as e:
             print(f'Warning: could not read {FEATURES_CSV}: {e}')
@@ -125,7 +127,14 @@ def main():
     parser.add_argument('--top-k', type=int, default=DEFAULT_TOP_K)
     parser.add_argument('--test-path', default=TEST_PATH)
     parser.add_argument('--output', default=None)
+    # Add argument for selecting feature importance method
+    parser.add_argument('--feature-importance-method', type=str, default='feature_importances.csv',
+                        help='Feature importance file to use (e.g., feature_importances.csv, feature_importances_permutation.csv, feature_importances_rf.csv, feature_importances_rfe.csv)')
     args = parser.parse_args()
+
+    # Ensure FEATURES_CSV is defined before use
+    global FEATURES_CSV
+    FEATURES_CSV = os.path.join('reports', args.feature_importance_method)
 
     model_path = find_model_path(args.model_path)
     model_name = os.path.basename(model_path).replace('.joblib', '')
