@@ -145,10 +145,170 @@ def create_simple_features(data):
             features['p1_lead_def_vuln_avg'] = 1.0
             features['p1_lead_def_vuln_max'] = 1.0
 
+        # === NEW: Team Role Identification ===
+        # Classify Pokemon based on stat distribution: Sweeper (high atk/spa and spe), Wall (high def/spd), Pivot (balanced)
+        def classify_pokemon_role(pokemon):
+            """Classify a pokemon as sweeper, wall, or pivot based on base stats"""
+            atk = pokemon.get('base_atk', 0)
+            spa = pokemon.get('base_spa', 0)
+            defense = pokemon.get('base_def', 0)
+            spd = pokemon.get('base_spd', 0)
+            spe = pokemon.get('base_spe', 0)
+            
+            # Offensive stat (max of atk or spa)
+            offensive = max(atk, spa)
+            # Defensive stat (average of def and spd)
+            defensive = (defense + spd) / 2.0
+            
+            # Sweeper: high offense (>100) and high speed (>90), low defense (<80)
+            if offensive > 100 and spe > 90 and defensive < 80:
+                return 'sweeper'
+            # Wall: high defense (>90), low speed (<70)
+            elif defensive > 90 and spe < 70:
+                return 'wall'
+            # Pivot: balanced stats or decent bulk with moderate speed
+            elif defensive > 70 and 50 < spe < 90:
+                return 'pivot'
+            else:
+                return 'other'
+        
+        p1_sweeper_count = 0
+        p1_wall_count = 0
+        p1_pivot_count = 0
+        
+        if p1_team:
+            for pokemon in p1_team:
+                role = classify_pokemon_role(pokemon)
+                if role == 'sweeper':
+                    p1_sweeper_count += 1
+                elif role == 'wall':
+                    p1_wall_count += 1
+                elif role == 'pivot':
+                    p1_pivot_count += 1
+        
+        features['p1_sweeper_count'] = int(p1_sweeper_count)
+        features['p1_wall_count'] = int(p1_wall_count)
+        features['p1_pivot_count'] = int(p1_pivot_count)
+        
+        # === NEW: Team Defensive Synergy ===
+        # Measure how well team members cover each other's weaknesses
+        def calculate_defensive_synergy(team):
+            """Calculate how well team members cover each other's weaknesses"""
+            if not team or len(team) < 2:
+                return 0.0
+            
+            synergy_scores = []
+            for i, pokemon in enumerate(team):
+                # Get this pokemon's types
+                poke_types = [t.lower() for t in pokemon.get('types', []) if isinstance(t, str)]
+                if not poke_types:
+                    continue
+                
+                # Find weaknesses (types that are super-effective against this pokemon)
+                weaknesses = []
+                for attack_type in TYPE_CHART.keys():
+                    multiplier = average_type_multiplier([attack_type], poke_types)
+                    if multiplier > 1.0:
+                        weaknesses.append(attack_type)
+                
+                if not weaknesses:
+                    synergy_scores.append(1.0)
+                    continue
+                
+                # Count how many teammates resist these weaknesses
+                coverage_count = 0
+                for j, teammate in enumerate(team):
+                    if i == j:  # Skip self
+                        continue
+                    teammate_types = [t.lower() for t in teammate.get('types', []) if isinstance(t, str)]
+                    if not teammate_types:
+                        continue
+                    
+                    # Check if teammate resists any of this pokemon's weaknesses
+                    for weakness_type in weaknesses:
+                        resistance = average_type_multiplier([weakness_type], teammate_types)
+                        if resistance < 1.0:  # Teammate resists this weakness
+                            coverage_count += 1
+                            break  # Count each teammate only once
+                
+                # Synergy score = coverage_count / (team_size - 1)
+                synergy_scores.append(float(coverage_count) / float(len(team) - 1))
+            
+            return float(np.mean(synergy_scores)) if synergy_scores else 0.0
+        
+        p1_team_defensive_synergy = calculate_defensive_synergy(p1_team)
+        features['p1_team_defensive_synergy_score'] = p1_team_defensive_synergy
+        
+        # === NEW: Core Speed Tiers ===
+        # Calculate speed advantages for P1's team
+        if p1_team:
+            team_speeds = [p.get('base_spe', 0) for p in p1_team]
+            p1_avg_team_speed = float(np.mean(team_speeds)) if team_speeds else 0.0
+            p1_max_team_speed = float(np.max(team_speeds)) if team_speeds else 0.0
+            p1_min_team_speed = float(np.min(team_speeds)) if team_speeds else 0.0
+        else:
+            p1_avg_team_speed = 0.0
+            p1_max_team_speed = 0.0
+            p1_min_team_speed = 0.0
+        
+        p2_lead_speed = float(p2_lead.get('base_spe', 0)) if p2_lead else 0.0
+        
+        features['p1_avg_team_speed'] = p1_avg_team_speed
+        features['p1_max_team_speed'] = p1_max_team_speed
+        features['p1_min_team_speed'] = p1_min_team_speed
+        
+        # Speed advantages relative to P2's lead
+        features['team_speed_advantage'] = float(p1_avg_team_speed - p2_lead_speed)
+        features['max_speed_advantage'] = float(p1_max_team_speed - p2_lead_speed)
+        features['min_speed_advantage'] = float(p1_min_team_speed - p2_lead_speed)
+        
+        # Speed tier diversity (std dev of team speeds)
+        if p1_team and len(p1_team) > 1:
+            features['p1_speed_diversity'] = float(np.std([p.get('base_spe', 0) for p in p1_team]))
+        else:
+            features['p1_speed_diversity'] = 0.0
+
+        # === NEW: Primary Threat Identification ===
+        # Identify the Pokemon with highest offensive potential (win condition/sweeper)
+        # Offensive potential = (base_atk + base_spa) * base_spe
+        def identify_primary_threat(team):
+            """Identify the primary offensive threat (highest offensive potential)"""
+            if not team:
+                return None, 0.0
+            
+            max_threat_score = 0.0
+            primary_threat = None
+            
+            for pokemon in team:
+                atk = pokemon.get('base_atk', 0)
+                spa = pokemon.get('base_spa', 0)
+                spe = pokemon.get('base_spe', 0)
+                
+                # Offensive potential formula
+                threat_score = (atk + spa) * spe
+                
+                if threat_score > max_threat_score:
+                    max_threat_score = threat_score
+                    primary_threat = pokemon
+            
+            return primary_threat, max_threat_score
+        
         timeline = battle.get('battle_timeline', []) or []
 
         # Ensure we have P2 full team if present
         p2_team = battle.get('p2_team_details', [])
+        
+        # Identify primary threats for both teams (after p2_team is defined)
+        p1_primary_threat, p1_threat_score = identify_primary_threat(p1_team)
+        p2_primary_threat, p2_threat_score = identify_primary_threat(p2_team)
+        
+        # Store primary threat name for tracking during battle
+        p1_primary_threat_name = p1_primary_threat.get('name', '').lower() if p1_primary_threat else ''
+        p2_primary_threat_name = p2_primary_threat.get('name', '').lower() if p2_primary_threat else ''
+        
+        features['p1_primary_threat_score'] = float(p1_threat_score)
+        # features['p2_primary_threat_score'] = float(p2_threat_score)
+        features['primary_threat_score_diff'] = float(p1_threat_score - p2_threat_score)
 
         # Build name->types maps from team details for lookup during timeline moves
         p1_type_map = {p.get('name', '').lower(): [t.lower() for t in p.get('types', []) if isinstance(t, str)] for p in p1_team} if p1_team else {}
@@ -223,9 +383,45 @@ def create_simple_features(data):
             'stickyweb': 'stickyweb'
         }
         
+        # Hazard removal moves: Rapid Spin, Defog
+        hazard_removal_moves = {
+            'rapid spin': True,
+            'defog': True,
+            'rapidspin': True
+        }
+        
         # Track hazards on each side: {hazard_name: turn_activated}
         p1_hazards_active = {}  # Hazards P1 set on P2's side
         p2_hazards_active = {}  # Hazards P2 set on P1's side
+        
+        # Track hazard control metrics
+        p1_hazards_set = 0
+        p2_hazards_set = 0
+        p1_hazards_removed = 0  # Hazards P1 removed from their own side
+        p2_hazards_removed = 0  # Hazards P2 removed from their own side
+        
+        # === NEW: PP Tracking (Move Attrition) ===
+        # Dictionary of common moves and their base PP
+        # Lower PP moves indicate higher risk of running out in long battles
+        move_pp_database = {
+            'hydro pump': 5, 'fire blast': 5, 'blizzard': 5, 'thunder': 10,
+            'focus blast': 5, 'stone edge': 5, 'draco meteor': 5, 'overheat': 5,
+            'leaf storm': 5, 'close combat': 5, 'outrage': 10, 'gunk shot': 5,
+            'meteor mash': 10, 'wood hammer': 15, 'iron head': 15, 'earthquake': 10,
+            'surf': 15, 'ice beam': 10, 'thunderbolt': 15, 'flamethrower': 15,
+            'psychic': 10, 'shadow ball': 15, 'energy ball': 10, 'flash cannon': 10,
+            'hyper beam': 5, 'giga impact': 5, 'explosion': 5, 'self-destruct': 5,
+            'recover': 10, 'roost': 10, 'synthesis': 5, 'moonlight': 5,
+            'stealth rock': 20, 'spikes': 20, 'toxic': 10, 'will-o-wisp': 15,
+            'rapid spin': 40, 'defog': 15, 'u-turn': 20, 'volt switch': 20,
+            'protect': 10, 'substitute': 10, 'calm mind': 20, 'swords dance': 20,
+        }
+        
+        # Track low-PP move usage
+        p1_low_pp_move_usage = 0  # Count of moves with PP <= 8
+        p2_low_pp_move_usage = 0
+        p1_total_move_count = 0
+        p2_total_move_count = 0
         
         # === NEW: Weather/Terrain Tracking ===
         # Track active weather and terrain conditions
@@ -248,26 +444,55 @@ def create_simple_features(data):
         # Track who set the weather/terrain (for control features)
         weather_setter_by_turn = {}  # {turn: 'p1' or 'p2'}
         terrain_setter_by_turn = {}  # {turn: 'p1' or 'p2'}
-        
-        # === NEW: Revenge Kill Tracking ===
-        # Track when a pokemon faints and who KO'd it, then check if next pokemon KOs that attacker
-        p1_last_faint_turn = None  # Turn when P1 last fainted
-        p2_last_faint_turn = None  # Turn when P2 last fainted
-        p1_last_faint_attacker = None  # P2's pokemon that KO'd P1's last fainted mon
-        p2_last_faint_attacker = None  # P1's pokemon that KO'd P2's last fainted mon
-        p1_revenge_kills = 0
-        p2_revenge_kills = 0
+      
 
-        # === NEW: Critical Hit Tracking ===
-        # Track suspected critical hits by detecting unusually high damage
-        # Critical hits deal 1.5x damage (Gen 6+), so we look for larger-than-expected HP drops
-        p1_suspected_crits = 0
-        p2_suspected_crits = 0
+        # === NEW: Primary Threat Tracking ===
+        # Track HP and faint status of each player's primary offensive threat
+        p1_primary_threat_hp_by_turn = {}  # Track HP of primary threat each turn
+        p2_primary_threat_hp_by_turn = {}
+        p1_primary_threat_has_fainted = False
+        p2_primary_threat_has_fainted = False
+        p1_primary_threat_faint_turn = 31  # Default to 31 if survived
+        p2_primary_threat_faint_turn = 31
+
+        
+        # === NEW: Hail Mary Play Tracking ===
+        # Track high-risk, high-reward moves used when at low HP (< 25%)
+        # These are desperate plays showing a losing position
+        p1_hail_mary_attempts = 0
+        p2_hail_mary_attempts = 0
+        
+        # === NEW: Sacrificial Play Tracking ===
+        # Track when a pokemon faints without using a move on its final turn
+        # This indicates intentional sacrifice to get a free switch
+        p1_sacrificial_ko_count = 0
+        p2_sacrificial_ko_count = 0
+        p1_last_move_by_pokemon = {}  # {pokemon_name: last_turn_they_moved}
+        p2_last_move_by_pokemon = {}  # {pokemon_name: last_turn_they_moved}
         
         # === NEW: Move Accuracy Tracking ===
         # Track move accuracy to measure risk tolerance
         p1_move_accuracies = []  # List of accuracy values for all P1 moves
         p2_move_accuracies = []  # List of accuracy values for all P2 moves
+        
+        # === NEW: Predictive Switch Tracking ===
+        # Track switches where player anticipated opponent's move and switched to a resistant pokemon
+        p1_predictive_switches = 0
+        p2_predictive_switches = 0
+        p1_total_switches_analyzed = 0
+        p2_total_switches_analyzed = 0
+        
+        # === NEW: Forced Error Tracking ===
+        # Track when a player's move forces opponent to switch (applying pressure)
+        p1_forced_errors = 0
+        p2_forced_errors = 0
+        
+        # === NEW: Missed KO Opportunities Tracking ===
+        # Track when player fails to KO a low-HP opponent when they could have
+        p1_missed_ko_opportunities = 0
+        p2_missed_ko_opportunities = 0
+        p1_ko_opportunities = 0
+        p2_ko_opportunities = 0
         p1_low_accuracy_moves = 0  # Count of moves with <90% accuracy
         p2_low_accuracy_moves = 0
         p1_total_moves = 0
@@ -308,8 +533,37 @@ def create_simple_features(data):
                 p2_name = (p2_state.get('name') or '').lower()
                 if p1_hp <= 0 and p1_name:
                     p1_fainted.add(p1_name)
+                    # === NEW: Detect Sacrificial Play ===
+                    # If pokemon fainted without using a move on its final turn, it's likely sacrificial
+                    # Check if last move by this pokemon was before current turn
+                    last_move_turn = p1_last_move_by_pokemon.get(p1_name, 0)
+                    if last_move_turn < t:
+                        # Pokemon didn't move this turn but fainted - likely sacrificial
+                        p1_sacrificial_ko_count += 1
+                
                 if p2_hp <= 0 and p2_name:
                     p2_fainted.add(p2_name)
+                    # === NEW: Detect Sacrificial Play ===
+                    last_move_turn = p2_last_move_by_pokemon.get(p2_name, 0)
+                    if last_move_turn < t:
+                        # Pokemon didn't move this turn but fainted - likely sacrificial
+                        p2_sacrificial_ko_count += 1
+                
+                # === NEW: Track Primary Threat HP and Faint Status ===
+                # Track if the active pokemon is the primary threat and record its HP
+                if p1_name == p1_primary_threat_name and p1_primary_threat_name:
+                    p1_primary_threat_hp_by_turn[t] = p1_hp
+                    # Check if primary threat fainted this turn
+                    if p1_hp <= 0 and not p1_primary_threat_has_fainted:
+                        p1_primary_threat_has_fainted = True
+                        p1_primary_threat_faint_turn = t
+                
+                if p2_name == p2_primary_threat_name and p2_primary_threat_name:
+                    p2_primary_threat_hp_by_turn[t] = p2_hp
+                    if p2_hp <= 0 and not p2_primary_threat_has_fainted:
+                        p2_primary_threat_has_fainted = True
+                        p2_primary_threat_faint_turn = t
+                
                 # record active names and statuses for this turn
                 p1_name_by_turn[t] = p1_name
                 p2_name_by_turn[t] = p2_name
@@ -414,12 +668,41 @@ def create_simple_features(data):
                     if move_name in hazard_moves:
                         hazard_type = hazard_moves[move_name]
                         p1_hazards_active[hazard_type] = t  # P1 sets hazard on P2's side
+                        p1_hazards_set += 1
+                    # Check if P1 removes hazards from their own side
+                    elif move_name in hazard_removal_moves:
+                        p1_hazards_removed += 1
+                        # Remove hazards from P1's side (set by P2)
+                        p2_hazards_active.clear()
                 
                 if p2_move and isinstance(p2_move, dict):
                     move_name = str(p2_move.get('name', '')).lower()
                     if move_name in hazard_moves:
                         hazard_type = hazard_moves[move_name]
                         p2_hazards_active[hazard_type] = t  # P2 sets hazard on P1's side
+                        p2_hazards_set += 1
+                    # Check if P2 removes hazards from their own side
+                    elif move_name in hazard_removal_moves:
+                        p2_hazards_removed += 1
+                        # Remove hazards from P2's side (set by P1)
+                        p1_hazards_active.clear()
+                
+                # === NEW: Track PP Usage (Move Attrition) ===
+                # Track usage of low-PP moves as proxy for attrition risk
+                if p1_move and isinstance(p1_move, dict):
+                    move_name = str(p1_move.get('name', '')).lower()
+                    p1_total_move_count += 1
+                    # Check if it's a low-PP move (PP <= 8)
+                    base_pp = move_pp_database.get(move_name, 20)  # Default to 20 if unknown
+                    if base_pp <= 8:
+                        p1_low_pp_move_usage += 1
+                
+                if p2_move and isinstance(p2_move, dict):
+                    move_name = str(p2_move.get('name', '')).lower()
+                    p2_total_move_count += 1
+                    base_pp = move_pp_database.get(move_name, 20)
+                    if base_pp <= 8:
+                        p2_low_pp_move_usage += 1
                 
                 # === NEW: Track Weather and Terrain ===
                 # Check for weather-setting moves or abilities
@@ -515,6 +798,130 @@ def create_simple_features(data):
                             p2_move_accuracies.append(100.0)
                     else:
                         p2_move_accuracies.append(100.0)
+                
+                # === NEW: Track "Hail Mary" Plays ===
+                # Count high-risk, high-reward moves (accuracy < 80%) used at low HP (< 25%)
+                # These are desperate plays showing a losing position
+                if p1_move and isinstance(p1_move, dict) and p1_move.get('name'):
+                    accuracy = p1_move.get('accuracy', 100)
+                    move_power = p1_move.get('power', 0)  # Only count damaging moves
+                    # Check if powerful, low-accuracy move used at low HP
+                    if move_power and move_power != 'null':
+                        try:
+                            acc_val = float(accuracy) if accuracy and accuracy != 'true' else 100.0
+                            power_val = float(move_power)
+                            # Hail Mary: powerful move (>= 70 BP), low accuracy (< 80%), at low HP (< 25%)
+                            if acc_val < 80.0 and power_val >= 70.0 and p1_hp < 25.0:
+                                p1_hail_mary_attempts += 1
+                        except (ValueError, TypeError):
+                            pass
+                
+                if p2_move and isinstance(p2_move, dict) and p2_move.get('name'):
+                    accuracy = p2_move.get('accuracy', 100)
+                    move_power = p2_move.get('power', 0)
+                    if move_power and move_power != 'null':
+                        try:
+                            acc_val = float(accuracy) if accuracy and accuracy != 'true' else 100.0
+                            power_val = float(move_power)
+                            # Hail Mary: powerful move (>= 70 BP), low accuracy (< 80%), at low HP (< 25%)
+                            if acc_val < 80.0 and power_val >= 70.0 and p2_hp < 25.0:
+                                p2_hail_mary_attempts += 1
+                        except (ValueError, TypeError):
+                            pass
+                
+                # === NEW: Track Last Move by Each Pokemon (for Sacrificial Play Detection) ===
+                # Record when each pokemon last used a move
+                if p1_name and p1_move and isinstance(p1_move, dict) and p1_move.get('name'):
+                    p1_last_move_by_pokemon[p1_name] = t
+                
+                if p2_name and p2_move and isinstance(p2_move, dict) and p2_move.get('name'):
+                    p2_last_move_by_pokemon[p2_name] = t
+
+                # === NEW: Track Predictive Switches ===
+                # Check if a switch successfully predicted opponent's move
+                prev_t = t - 1
+                if prev_t > 0:
+                    # Check P1 switch
+                    prev_p1_name = p1_name_by_turn.get(prev_t, '')
+                    curr_p1_name = p1_name
+                    if prev_p1_name and curr_p1_name and prev_p1_name != curr_p1_name:
+                        # P1 switched - check if it was predictive
+                        p1_total_switches_analyzed += 1
+                        # Get P2's move on this turn
+                        if p2_move and isinstance(p2_move, dict) and p2_move.get('type'):
+                            move_type = str(p2_move.get('type')).lower()
+                            # Get previous pokemon types (the one that switched out)
+                            prev_types = p1_type_map.get(prev_p1_name, []) or p1_types
+                            # Get new pokemon types (the one that switched in)
+                            new_types = p1_type_map.get(curr_p1_name, []) or p1_types
+                            
+                            # Calculate effectiveness against both
+                            eff_against_prev = average_type_multiplier([move_type], prev_types)
+                            eff_against_new = average_type_multiplier([move_type], new_types)
+                            
+                            # Predictive switch: move would be super-effective against old, but resisted by new
+                            if eff_against_prev > 1.0 and eff_against_new < 1.0:
+                                p1_predictive_switches += 1
+                    
+                    # Check P2 switch
+                    prev_p2_name = p2_name_by_turn.get(prev_t, '')
+                    curr_p2_name = p2_name
+                    if prev_p2_name and curr_p2_name and prev_p2_name != curr_p2_name:
+                        # P2 switched - check if it was predictive
+                        p2_total_switches_analyzed += 1
+                        if p1_move and isinstance(p1_move, dict) and p1_move.get('type'):
+                            move_type = str(p1_move.get('type')).lower()
+                            prev_types = p2_type_map.get(prev_p2_name, []) or p2_types
+                            new_types = p2_type_map.get(curr_p2_name, []) or p2_types
+                            
+                            eff_against_prev = average_type_multiplier([move_type], prev_types)
+                            eff_against_new = average_type_multiplier([move_type], new_types)
+                            
+                            if eff_against_prev > 1.0 and eff_against_new < 1.0:
+                                p2_predictive_switches += 1
+                
+                # === NEW: Track Forced Errors ===
+                # Check if player's move forced opponent to switch on next turn
+                next_t = t + 1
+                if next_t <= max_turns and next_t in p1_name_by_turn and next_t in p2_name_by_turn:
+                    # Check if P1 forced P2 to switch
+                    if p2_name != p2_name_by_turn.get(next_t, p2_name):
+                        # P2 switched on next turn - check if P1 dealt significant damage this turn
+                        if prev_t > 0 and prev_t in p2_hp_by_turn:
+                            hp_drop = p2_hp_by_turn.get(prev_t, p2_hp) - p2_hp
+                            if hp_drop > 30:  # Significant damage threshold
+                                p1_forced_errors += 1
+                    
+                    # Check if P2 forced P1 to switch
+                    if p1_name != p1_name_by_turn.get(next_t, p1_name):
+                        if prev_t > 0 and prev_t in p1_hp_by_turn:
+                            hp_drop = p1_hp_by_turn.get(prev_t, p1_hp) - p1_hp
+                            if hp_drop > 30:
+                                p2_forced_errors += 1
+                
+                # === NEW: Track Missed KO Opportunities ===
+                # Check if player failed to KO a low-HP opponent when they could have
+                # Opportunity exists when opponent has <25% HP
+                if p2_hp > 0 and p2_hp < 25:  # P2 is low HP
+                    p1_ko_opportunities += 1
+                    # Check if P1 used a damaging move
+                    if p1_move and isinstance(p1_move, dict):
+                        move_category = str(p1_move.get('category', '')).lower()
+                        # If P1 used a non-damaging move or switched, it's a missed opportunity
+                        if move_category not in ['physical', 'special']:
+                            p1_missed_ko_opportunities += 1
+                        # Also missed if P1 switched
+                        if prev_t > 0 and p1_name_by_turn.get(prev_t, '') != p1_name:
+                            p1_missed_ko_opportunities += 1
+                
+                if p1_hp > 0 and p1_hp < 25:  # P1 is low HP
+                    p2_ko_opportunities += 1
+                    if p2_move and isinstance(p2_move, dict):
+                        move_category = str(p2_move.get('category', '')).lower()
+                        if move_category not in ['physical', 'special']:
+                            p2_missed_ko_opportunities += 1
+                        if prev_t > 0 and p2_name_by_turn.get(prev_t, '') != p2_name:
+                            p2_missed_ko_opportunities += 1
 
                 # --- Stat boosts: record active boosts for each stage (if available) ---
                 p1_boosts = entry.get('p1_pokemon_state', {}).get('boosts', {}) or {}
@@ -962,6 +1369,54 @@ def create_simple_features(data):
 
         features['p1_switches'] = count_switches(p1_name_by_turn)
         features['p2_switches'] = count_switches(p2_name_by_turn)
+        
+        # === NEW: Battle Pace Index ===
+        # Measures if battle is hyper offense (high damage, few switches) or stall (low damage, many switches)
+        # High index = aggressive/offensive, Low index = defensive/stall
+        total_damage = features['p1_total_damage_dealt_est'] + features['p2_total_damage_dealt_est']
+        total_switches = features['p1_switches'] + features['p2_switches']
+        # Add small epsilon to avoid division by zero
+        eps = 1e-6
+        features['battle_pace_index'] = float(total_damage) / (float(total_switches) + eps)
+        
+        # === NEW: Comeback Potential Score ===
+        # Measures momentum swings and volatility between mid-game (turn 15) and end-game (turn 30)
+        # Compare fainted count and HP advantage at turn 15 vs turn 30
+        turn_15_hp_diff = p1_hp_by_turn.get(15, 50.0) - p2_hp_by_turn.get(15, 50.0)
+        turn_30_hp_diff = p1_hp_by_turn.get(30, 50.0) - p2_hp_by_turn.get(30, 50.0)
+        
+        # Count fainted at turn 15 and turn 30
+        # We need to track which pokemon were fainted at each turn
+        # Since we don't have per-turn fainted tracking, we'll use HP-based proxy
+        # A Pokemon is considered fainted at turn T if its HP at turn T is 0
+        # But we only track active pokemon HP, not all team members
+        # Instead, use the final fainted counts as proxy for turn 30
+        turn_15_fainted_p1 = 0
+        turn_15_fainted_p2 = 0
+        turn_30_fainted_p1 = len(p1_fainted)
+        turn_30_fainted_p2 = len(p2_fainted)
+        
+        # Estimate fainted at turn 15 by checking if pokemon in fainted set had HP <= 0 by turn 15
+        # This is approximate since we only track active pokemon HP
+        # Better proxy: use proportion of battle completed (15/30 = 0.5)
+        # Assume linear progression of faints (rough approximation)
+        if turn_30_fainted_p1 > 0 or turn_30_fainted_p2 > 0:
+            # Rough estimate: half the final fainted count by turn 15
+            turn_15_fainted_p1 = int(turn_30_fainted_p1 * 0.5)
+            turn_15_fainted_p2 = int(turn_30_fainted_p2 * 0.5)
+        
+        turn_15_fainted_diff = turn_15_fainted_p1 - turn_15_fainted_p2
+        turn_30_fainted_diff = turn_30_fainted_p1 - turn_30_fainted_p2
+        
+        # Comeback factor: change in fainted advantage from turn 15 to turn 30
+        # Positive = P1 improved position, Negative = P1 lost ground
+        features['comeback_factor_fainted'] = float(turn_30_fainted_diff - turn_15_fainted_diff)
+        
+        # Also track HP-based comeback
+        features['comeback_factor_hp'] = float(turn_30_hp_diff - turn_15_hp_diff)
+        
+        # Combined comeback score (weighted average of both factors)
+        features['comeback_score'] = (features['comeback_factor_fainted'] * 10.0 + features['comeback_factor_hp']) / 2.0
 
         # === Counter-switch success rate ===
         # For each switch by a player, check if the incoming pokemon's types are super-effective
@@ -1078,6 +1533,30 @@ def create_simple_features(data):
             p2_hazard_damage_est += p1_switch_count * 12.5
         if 'spikes' in p2_hazards_active:
             p2_hazard_damage_est += p1_switch_count * 12.5
+    
+        # === NEW: Move Attrition (PP Stall Proxy) ===
+        # Track usage of low-PP moves as indicator of attrition risk
+        p1_low_pp_ratio = float(p1_low_pp_move_usage) / float(p1_total_move_count) if p1_total_move_count > 0 else 0.0
+        p2_low_pp_ratio = float(p2_low_pp_move_usage) / float(p2_total_move_count) if p2_total_move_count > 0 else 0.0
+        
+        features['p1_low_pp_move_usage'] = int(p1_low_pp_move_usage)
+        features['p2_low_pp_move_usage'] = int(p2_low_pp_move_usage)
+        features['low_pp_move_usage_diff'] = int(p1_low_pp_move_usage - p2_low_pp_move_usage)
+        features['p1_low_pp_ratio'] = p1_low_pp_ratio
+        features['p2_low_pp_ratio'] = p2_low_pp_ratio
+        features['low_pp_ratio_diff'] = float(p1_low_pp_ratio - p2_low_pp_ratio)
+        
+        # === NEW: Hail Mary Play Features ===
+        # High-risk, high-reward moves used at low HP show desperation/losing position
+        # features['p1_hail_mary_attempts'] = int(p1_hail_mary_attempts)
+        # features['p2_hail_mary_attempts'] = int(p2_hail_mary_attempts)
+        # features['hail_mary_diff'] = int(p1_hail_mary_attempts - p2_hail_mary_attempts)
+        
+        # === NEW: Sacrificial Play Features ===
+        # Pokemon that faint without moving on final turn indicate strategic sacrifice
+        features['p1_sacrificial_ko_count'] = int(p1_sacrificial_ko_count)
+        features['p2_sacrificial_ko_count'] = int(p2_sacrificial_ko_count)
+        features['sacrificial_ko_diff'] = int(p1_sacrificial_ko_count - p2_sacrificial_ko_count)
    
         # === NEW: Weather and Terrain Control Features ===
         # Count turns each weather/terrain was active
@@ -1120,6 +1599,29 @@ def create_simple_features(data):
         features['p2_low_accuracy_move_count'] = int(p2_low_accuracy_moves)
         features['low_accuracy_move_diff'] = int(p1_low_accuracy_moves - p2_low_accuracy_moves)
         
+        # === NEW: Predictive Switch Features ===
+        # Measures player skill in anticipating opponent moves and switching defensively
+        p1_predictive_switch_rate = float(p1_predictive_switches) / float(p1_total_switches_analyzed) if p1_total_switches_analyzed > 0 else 0.0
+        p2_predictive_switch_rate = float(p2_predictive_switches) / float(p2_total_switches_analyzed) if p2_total_switches_analyzed > 0 else 0.0
+        
+        features['p1_predictive_switch_rate'] = p1_predictive_switch_rate
+        #features['p2_predictive_switch_rate'] = p2_predictive_switch_rate
+        features['predictive_switch_rate_diff'] = float(p1_predictive_switch_rate - p2_predictive_switch_rate)
+        features['p1_predictive_switches'] = int(p1_predictive_switches)
+        #features['p2_predictive_switches'] = int(p2_predictive_switches)
+        
+        # === NEW: Missed KO Opportunity Features ("Finish Him" Rate) ===
+        # Measures tactical prioritization - failing to KO low-HP opponents is suboptimal
+        p1_missed_ko_rate = float(p1_missed_ko_opportunities) / float(p1_ko_opportunities) if p1_ko_opportunities > 0 else 0.0
+        p2_missed_ko_rate = float(p2_missed_ko_opportunities) / float(p2_ko_opportunities) if p2_ko_opportunities > 0 else 0.0
+        
+        features['p1_missed_ko_opportunities'] = int(p1_missed_ko_opportunities)
+        features['p2_missed_ko_opportunities'] = int(p2_missed_ko_opportunities)
+        features['missed_ko_diff'] = int(p1_missed_ko_opportunities - p2_missed_ko_opportunities)
+        features['p1_missed_ko_rate'] = p1_missed_ko_rate
+        features['p2_missed_ko_rate'] = p2_missed_ko_rate
+        features['missed_ko_rate_diff'] = float(p1_missed_ko_rate - p2_missed_ko_rate)
+        
         # === NEW: Move Effectiveness Features ===
         # Move effectiveness totals (we have cumulative per-turn values; use final cum values)
         features['p1_moves_super_total'] = int(cum.get('p1_super', 0))
@@ -1157,6 +1659,51 @@ def create_simple_features(data):
         p1_inf = float(features.get('p1_status_inflictions', 0.0))
         p2_inf = float(features.get('p2_status_inflictions', 0.0))
         features['status_control_ratio'] = p1_inf / (p2_inf + eps)
+
+        # === NEW: Late-Game State Features (Turns 20-30) ===
+        # Recalculate damage efficiency and status control for only the late game
+        # This captures who took control when it mattered most
+        
+        # Late-game damage dealt (turns 20-30 only)
+        def total_damage_to_late_game(opponent_hp_by_turn, start_turn=20, end_turn=30):
+            turns = sorted([t for t in opponent_hp_by_turn.keys() if start_turn <= t <= end_turn])
+            if not turns:
+                return 0.0
+            dmg = 0.0
+            prev = opponent_hp_by_turn.get(turns[0], 50.0)  # Default to 50% if not found
+            for tt in turns[1:]:
+                cur = opponent_hp_by_turn.get(tt, prev)
+                delta = float(prev - cur)
+                if delta > 0:
+                    dmg += delta
+                prev = cur
+            return float(dmg)
+        
+        p1_late_dmg = total_damage_to_late_game(p2_hp_by_turn)
+        p2_late_dmg = total_damage_to_late_game(p1_hp_by_turn)
+        features['p1_late_game_damage'] = p1_late_dmg
+        features['p2_late_game_damage'] = p2_late_dmg
+        features['late_game_damage_efficiency_ratio'] = p1_late_dmg / (p2_late_dmg + eps)
+        
+        # Late-game status inflictions (turns 20-30 only)
+        def count_inflictions_late_game(status_by_turn, start_turn=20, end_turn=30):
+            turns = sorted([t for t in status_by_turn.keys() if start_turn <= t <= end_turn])
+            if not turns:
+                return 0
+            inf = 0
+            prev = status_by_turn.get(turns[0], 'nostatus')
+            for tt in turns[1:]:
+                cur = status_by_turn.get(tt, prev)
+                if cur != prev and cur != 'nostatus':
+                    inf += 1
+                prev = cur
+            return int(inf)
+        
+        p1_late_inf = count_inflictions_late_game(p2_status_by_turn)
+        p2_late_inf = count_inflictions_late_game(p1_status_by_turn)
+        features['p1_late_game_status_inflictions'] = p1_late_inf
+        features['p2_late_game_status_inflictions'] = p2_late_inf
+        features['late_game_status_control_ratio'] = float(p1_late_inf) / (float(p2_late_inf) + eps)
 
         p1_sw = float(features.get('p1_switches', 0.0))
         p2_sw = float(features.get('p2_switches', 0.0))
@@ -1620,6 +2167,41 @@ def create_simple_features(data):
             p2_hp_by_turn, p1_hp_by_turn, features.get('p2_total_damage_dealt_est', 0)
         )
 
+        # ============================================
+        # === PRIMARY THREAT FEATURES ===
+        # ============================================
+        # Aggregate primary threat tracking data
+        # Get HP at final turn (turn 30 or last recorded turn)
+        if p1_primary_threat_hp_by_turn:
+            last_recorded_turn = max(p1_primary_threat_hp_by_turn.keys())
+            p1_primary_threat_final_hp = p1_primary_threat_hp_by_turn[last_recorded_turn]
+        else:
+            p1_primary_threat_final_hp = 0.0  # Never appeared
+        
+        if p2_primary_threat_hp_by_turn:
+            last_recorded_turn = max(p2_primary_threat_hp_by_turn.keys())
+            p2_primary_threat_final_hp = p2_primary_threat_hp_by_turn[last_recorded_turn]
+        else:
+            p2_primary_threat_final_hp = 0.0
+        
+        features['p1_primary_threat_hp_at_turn_30'] = float(p1_primary_threat_final_hp)
+        # features['p2_primary_threat_hp_at_turn_30'] = float(p2_primary_threat_final_hp)
+        features['primary_threat_hp_diff'] = float(p1_primary_threat_final_hp - p2_primary_threat_final_hp)
+        
+        # Faint status (binary)
+        features['p1_primary_threat_has_fainted'] = int(p1_primary_threat_has_fainted)
+        # features['p2_primary_threat_has_fainted'] = int(p2_primary_threat_has_fainted)
+        
+        features['primary_threat_faint_diff'] = int(p2_primary_threat_has_fainted) - int(p1_primary_threat_has_fainted)
+        
+        # Faint turn (1-30 if fainted, 31 if survived)
+        features['p1_primary_threat_faint_turn'] = int(p1_primary_threat_faint_turn)
+        # features['p2_primary_threat_faint_turn'] = int(p2_primary_threat_faint_turn)
+        features['primary_threat_faint_turn_diff'] = int(p1_primary_threat_faint_turn - p2_primary_threat_faint_turn)
+        
+        # Survival advantage: if P1's threat survived longer (higher faint turn = better)
+        # features['p1_threat_survival_advantage'] = int(p1_primary_threat_faint_turn > p2_primary_threat_faint_turn)
+        
         # ============================================
         # === POKEMON IDENTITY FEATURES (NEW) ===
         # ============================================
