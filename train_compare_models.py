@@ -95,72 +95,78 @@ preprocessor = Pipeline([
     ('scaler', StandardScaler())
 ])
 
-# Define models
+# Define models with TUNED hyperparameters from RandomizedSearchCV
 models = {
     'logreg': Pipeline([
         ('pre', preprocessor),
-        ('clf', LogisticRegression(random_state=42, solver='saga', max_iter=10000, n_jobs=-1, penalty='l2', C=0.01))
+        # TUNED (improved): Best CV ROC-AUC: 0.899416, params: {'penalty': 'l1', 'C': 0.11242100350620862, 'solver': 'saga'}
+        ('clf', LogisticRegression(random_state=42, solver='saga', max_iter=10000, n_jobs=-1, penalty='l1', C=0.11242100350620862))
     ]),
     'rf': Pipeline([
         ('pre', preprocessor),
-        ('clf', RandomForestClassifier(n_estimators=300, random_state=42, n_jobs=-1,
-                                       max_depth=15, min_samples_split=20, min_samples_leaf=2,
-                                       max_features='sqrt'))
+        # IMPROVED: Best CV score: 0.8787 (2nd tuning with entropy, balanced weights, deeper trees)
+        ('clf', RandomForestClassifier(n_estimators=800, random_state=42, n_jobs=-1,
+                                       max_depth=25, min_samples_split=12, min_samples_leaf=1,
+                                       min_impurity_decrease=0.0005, max_features=0.3,
+                                       criterion='entropy', class_weight='balanced_subsample',
+                                       max_samples=0.8, ccp_alpha=0.0005, bootstrap=True))
     ]),
     'lgb': Pipeline([
         ('pre', preprocessor),
-        ('clf', lgb.LGBMClassifier(n_estimators=600, learning_rate=0.05, min_child_samples=20,
+        # TUNED: Best CV score: 0.8914, params from lgb_search_results.csv rank 1
+        ('clf', lgb.LGBMClassifier(n_estimators=800, learning_rate=0.04, min_child_samples=20,
                                    verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
-                                   reg_alpha=2, reg_lambda=2.0, min_split_gain=0.02,
-                                   subsample=0.75, colsample_bytree=0.6, num_leaves=25, max_depth=5,
-                                   bagging_fraction=0.75, bagging_freq=5))
+                                   reg_alpha=2.5, reg_lambda=3.0, min_split_gain=0.015,
+                                   subsample=0.65, colsample_bytree=0.6, num_leaves=15, max_depth=7))
     ])
 }
 
-# Add XGBoost - Tuned parameters
+# Add XGBoost - TUNED parameters (Best CV score: 0.8920)
 models['xgb'] = Pipeline([
     ('pre', preprocessor),
-    ('clf', xgb.XGBClassifier(n_estimators=300, learning_rate=0.04, eval_metric='logloss',
+    ('clf', xgb.XGBClassifier(n_estimators=400, learning_rate=0.04, eval_metric='logloss',
                               verbosity=0, random_state=42, n_jobs=4,
-                              reg_alpha=2.0, reg_lambda=2.5, subsample=0.65, colsample_bytree=0.75,
-                              max_depth=6, min_child_weight=16, gamma=0.1))
+                              reg_alpha=2.5, reg_lambda=3.0, subsample=0.65, colsample_bytree=0.7,
+                              max_depth=6, min_child_weight=10, gamma=0.03))
 ])
 
-# Add CatBoost - Tuned parameters (BEST PERFORMER)
+# Add CatBoost - TUNED parameters (Best CV score: 0.8960 - BEST PERFORMER!)
 models['catboost'] = Pipeline([
     ('pre', preprocessor),
-    ('clf', CatBoostClassifier(iterations=500, learning_rate=0.03, depth=6,
+    ('clf', CatBoostClassifier(iterations=500, learning_rate=0.04, depth=6,
                                random_state=42, verbose=0, thread_count=4,
-                               l2_leaf_reg=3.0, bagging_temperature=1.5,
+                               l2_leaf_reg=2.5, bagging_temperature=0.5,
                                random_strength=0.5))
 ])
 
-# Stacking ensemble - Tuned parameters
+# Stacking ensemble - Using TUNED base learners
 stack_estimators = [
     ('logreg', Pipeline([
         ('pre', preprocessor),
-        ('clf', LogisticRegression(random_state=42, solver='saga', max_iter=10000))
+        # Updated to improved tuned params
+        ('clf', LogisticRegression(random_state=42, solver='saga', max_iter=10000, penalty='l1', C=0.11242100350620862))
     ])),
     ('rf', Pipeline([
         ('pre', preprocessor),
-        ('clf', RandomForestClassifier(n_estimators=300, random_state=42, n_jobs=-1,
-                                       max_depth=10, min_samples_split=20, min_samples_leaf=6,
-                                       max_features='sqrt'))
+        ('clf', RandomForestClassifier(n_estimators=800, random_state=42, n_jobs=-1,
+                                       max_depth=25, min_samples_split=12, min_samples_leaf=1,
+                                       min_impurity_decrease=0.0005, max_features=0.3,
+                                       criterion='entropy', class_weight='balanced_subsample',
+                                       max_samples=0.8, ccp_alpha=0.0005, bootstrap=True))
     ])),
     ('lgb', Pipeline([
         ('pre', preprocessor),
-        ('clf', lgb.LGBMClassifier(n_estimators=700, learning_rate=0.05, min_child_samples=25,
+        ('clf', lgb.LGBMClassifier(n_estimators=800, learning_rate=0.04, min_child_samples=20,
                                    verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
-                                   reg_alpha=1.5, reg_lambda=2.0, subsample=0.75, colsample_bytree=0.6,
-                                   num_leaves=25, max_depth=5, min_split_gain=0.02,
-                                   bagging_fraction=0.75, bagging_freq=5))
+                                   reg_alpha=2.5, reg_lambda=3.0, min_split_gain=0.015,
+                                   subsample=0.65, colsample_bytree=0.6, num_leaves=15, max_depth=7))
     ])),
     ('catboost', Pipeline([
         ('pre', preprocessor),
-        ('clf', CatBoostClassifier(iterations=600, learning_rate=0.04, depth=6,
+        ('clf', CatBoostClassifier(iterations=500, learning_rate=0.04, depth=6,
                                    random_state=42, verbose=0, thread_count=4,
-                                   l2_leaf_reg=2.0, bagging_temperature=1.5,
-                                   random_strength=1.5))
+                                   l2_leaf_reg=2.5, bagging_temperature=0.5,
+                                   random_strength=0.5))
     ]))
 ]
 
@@ -173,32 +179,33 @@ stack_clf = StackingClassifier(
 )
 models['stacking'] = stack_clf
 
-# Voting classifier - Tuned parameters
+# Voting classifier - Using TUNED base learners
 voting_estimators = [
     ('logreg', Pipeline([
         ('pre', preprocessor),
-        ('clf', LogisticRegression(random_state=42, solver='saga', max_iter=10000))
+        ('clf', LogisticRegression(random_state=42, solver='saga', max_iter=10000, penalty='l2', C=0.01))
     ])),
     ('rf', Pipeline([
         ('pre', preprocessor),
-        ('clf', RandomForestClassifier(n_estimators=300, random_state=42, n_jobs=-1,
-                                       max_depth=10, min_samples_split=20, min_samples_leaf=6,
-                                       max_features='sqrt'))
+        ('clf', RandomForestClassifier(n_estimators=800, random_state=42, n_jobs=-1,
+                                       max_depth=25, min_samples_split=12, min_samples_leaf=1,
+                                       min_impurity_decrease=0.0005, max_features=0.3,
+                                       criterion='entropy', class_weight='balanced_subsample',
+                                       max_samples=0.8, ccp_alpha=0.0005, bootstrap=True))
     ])),
     ('lgb', Pipeline([
         ('pre', preprocessor),
-        ('clf', lgb.LGBMClassifier(n_estimators=700, learning_rate=0.05, min_child_samples=25,
+        ('clf', lgb.LGBMClassifier(n_estimators=800, learning_rate=0.04, min_child_samples=20,
                                    verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
-                                   reg_alpha=1.5, reg_lambda=2.0, subsample=0.75, colsample_bytree=0.6,
-                                   num_leaves=25, max_depth=5, min_split_gain=0.02,
-                                   bagging_fraction=0.75, bagging_freq=5))
+                                   reg_alpha=2.5, reg_lambda=3.0, min_split_gain=0.015,
+                                   subsample=0.65, colsample_bytree=0.6, num_leaves=15, max_depth=7))
     ])),
     ('catboost', Pipeline([
         ('pre', preprocessor),
-        ('clf', CatBoostClassifier(iterations=600, learning_rate=0.04, depth=6,
+        ('clf', CatBoostClassifier(iterations=500, learning_rate=0.04, depth=6,
                                    random_state=42, verbose=0, thread_count=4,
-                                   l2_leaf_reg=2.0, bagging_temperature=1.5,
-                                   random_strength=1.5))
+                                   l2_leaf_reg=2.5, bagging_temperature=0.5,
+                                   random_strength=0.5))
     ]))
 ]
 
