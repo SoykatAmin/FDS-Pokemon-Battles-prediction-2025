@@ -99,19 +99,19 @@ preprocessor = Pipeline([
 models = {
     'logreg': Pipeline([
         ('pre', preprocessor),
-        ('clf', LogisticRegression(random_state=42, solver='saga', max_iter=10000, n_jobs=-1))
+        ('clf', LogisticRegression(random_state=42, solver='saga', max_iter=10000, n_jobs=-1, penalty='l2', C=0.01))
     ]),
     'rf': Pipeline([
         ('pre', preprocessor),
         ('clf', RandomForestClassifier(n_estimators=300, random_state=42, n_jobs=-1,
-                                       max_depth=10, min_samples_split=20, min_samples_leaf=6,
+                                       max_depth=15, min_samples_split=20, min_samples_leaf=2,
                                        max_features='sqrt'))
     ]),
     'lgb': Pipeline([
         ('pre', preprocessor),
-        ('clf', lgb.LGBMClassifier(n_estimators=700, learning_rate=0.05, min_child_samples=25,
+        ('clf', lgb.LGBMClassifier(n_estimators=600, learning_rate=0.05, min_child_samples=20,
                                    verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
-                                   reg_alpha=1.5, reg_lambda=2.0, min_split_gain=0.02,
+                                   reg_alpha=2, reg_lambda=2.0, min_split_gain=0.02,
                                    subsample=0.75, colsample_bytree=0.6, num_leaves=25, max_depth=5,
                                    bagging_fraction=0.75, bagging_freq=5))
     ])
@@ -120,19 +120,19 @@ models = {
 # Add XGBoost - Tuned parameters
 models['xgb'] = Pipeline([
     ('pre', preprocessor),
-    ('clf', xgb.XGBClassifier(n_estimators=400, learning_rate=0.05, eval_metric='logloss',
+    ('clf', xgb.XGBClassifier(n_estimators=300, learning_rate=0.04, eval_metric='logloss',
                               verbosity=0, random_state=42, n_jobs=4,
-                              reg_alpha=1.0, reg_lambda=2.5, subsample=0.65, colsample_bytree=0.7,
-                              max_depth=5, min_child_weight=14, gamma=0.05))
+                              reg_alpha=2.0, reg_lambda=2.5, subsample=0.65, colsample_bytree=0.75,
+                              max_depth=6, min_child_weight=16, gamma=0.1))
 ])
 
 # Add CatBoost - Tuned parameters (BEST PERFORMER)
 models['catboost'] = Pipeline([
     ('pre', preprocessor),
-    ('clf', CatBoostClassifier(iterations=600, learning_rate=0.04, depth=6,
+    ('clf', CatBoostClassifier(iterations=500, learning_rate=0.03, depth=6,
                                random_state=42, verbose=0, thread_count=4,
-                               l2_leaf_reg=2.0, bagging_temperature=1.5,
-                               random_strength=1.5))
+                               l2_leaf_reg=3.0, bagging_temperature=1.5,
+                               random_strength=0.5))
 ])
 
 # Stacking ensemble - Tuned parameters

@@ -8,6 +8,7 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.preprocessing import FunctionTransformer
 from sklearn.model_selection import RandomizedSearchCV, StratifiedKFold
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.linear_model import LogisticRegression
 import lightgbm as lgb
 import xgboost as xgb
 from catboost import CatBoostClassifier
@@ -54,6 +55,38 @@ preprocessor = Pipeline([
 ])
 
 cv = StratifiedKFold(n_splits=3, shuffle=True, random_state=RANDOM_SEED)
+
+# Logistic Regression Randomized Search space
+print('Tuning Logistic Regression (subset)...')
+logreg_pipeline = Pipeline([('pre', preprocessor), ('clf', LogisticRegression(random_state=RANDOM_SEED, max_iter=10000))])
+logreg_param_dist = {
+    'clf__solver': ['saga', 'lbfgs'],
+    'clf__penalty': ['l1', 'l2', 'elasticnet', None],
+    'clf__C': [0.001, 0.01, 0.1, 0.5, 1.0, 2.0, 5.0, 10.0],
+    'clf__l1_ratio': [0.1, 0.3, 0.5, 0.7, 0.9],  # Only used with elasticnet penalty
+}
+logreg_search = RandomizedSearchCV(logreg_pipeline, param_distributions=logreg_param_dist, n_iter=40, scoring='roc_auc', cv=cv, n_jobs=4, random_state=RANDOM_SEED, verbose=2, error_score='raise')
+
+try:
+    logreg_search.fit(X, y)
+    print('Best LogReg params:', logreg_search.best_params_)
+    print('Best LogReg score:', logreg_search.best_score_)
+    joblib.dump(logreg_search.best_estimator_, os.path.join(TUNE_DIR, 'logreg_best_subset.joblib'))
+    pd.DataFrame(logreg_search.cv_results_).to_csv(os.path.join(TUNE_DIR, 'logreg_search_results.csv'))
+except Exception as e:
+    print(f'LogReg tuning failed: {e}')
+    # Fallback to simpler parameter space
+    logreg_param_dist_simple = {
+        'clf__solver': ['saga'],
+        'clf__penalty': ['l2'],
+        'clf__C': [0.01, 0.1, 0.5, 1.0, 2.0, 5.0, 10.0],
+    }
+    logreg_search = RandomizedSearchCV(logreg_pipeline, param_distributions=logreg_param_dist_simple, n_iter=20, scoring='roc_auc', cv=cv, n_jobs=4, random_state=RANDOM_SEED, verbose=2)
+    logreg_search.fit(X, y)
+    print('Best LogReg params (simplified):', logreg_search.best_params_)
+    print('Best LogReg score:', logreg_search.best_score_)
+    joblib.dump(logreg_search.best_estimator_, os.path.join(TUNE_DIR, 'logreg_best_subset.joblib'))
+    pd.DataFrame(logreg_search.cv_results_).to_csv(os.path.join(TUNE_DIR, 'logreg_search_results.csv'))
 
 # LightGBM Randomized Search space - refined ranges based on current best
 lgb_pipeline = Pipeline([('pre', preprocessor), ('clf', lgb.LGBMClassifier(objective='binary', random_state=RANDOM_SEED, verbosity=-1, force_col_wise=True))])
@@ -102,16 +135,18 @@ print('Best XGB score:', xgb_search.best_score_)
 joblib.dump(xgb_search.best_estimator_, os.path.join(TUNE_DIR, 'xgb_best_subset.joblib'))
 pd.DataFrame(xgb_search.cv_results_).to_csv(os.path.join(TUNE_DIR, 'xgb_search_results.csv'))
 
-# RandomForest Randomized Search space - refined ranges
+# RandomForest Randomized Search space - expanded ranges
 rf_pipeline = Pipeline([('pre', preprocessor), ('clf', RandomForestClassifier(random_state=RANDOM_SEED, n_jobs=-1))])
 rf_param_dist = {
-    'clf__n_estimators': [200, 300, 400, 500],
-    'clf__max_depth': [6, 7, 8, 9, 10],
-    'clf__min_samples_split': [15, 18, 20, 25, 30],
-    'clf__min_samples_leaf': [4, 5, 6, 7],
-    'clf__max_features': [0.6, 0.7, 0.8, 'sqrt'],
+    'clf__n_estimators': [100, 200, 300, 400, 500, 600],
+    'clf__max_depth': [5, 6, 7, 8, 9, 10, 12, 15, None],
+    'clf__min_samples_split': [10, 15, 18, 20, 25, 30],
+    'clf__min_samples_leaf': [2, 3, 4, 5, 6, 7, 8],
+    'clf__max_features': [0.5, 0.6, 0.7, 0.8, 0.9, 'sqrt', 'log2'],
+    'clf__bootstrap': [True],
+    'clf__min_impurity_decrease': [0.0, 0.001, 0.01],
 }
-rf_search = RandomizedSearchCV(rf_pipeline, param_distributions=rf_param_dist, n_iter=30, scoring='roc_auc', cv=cv, n_jobs=4, random_state=RANDOM_SEED, verbose=2)
+rf_search = RandomizedSearchCV(rf_pipeline, param_distributions=rf_param_dist, n_iter=40, scoring='roc_auc', cv=cv, n_jobs=4, random_state=RANDOM_SEED, verbose=2)
 
 print('Tuning RandomForest (subset)...')
 rf_search.fit(X, y)
