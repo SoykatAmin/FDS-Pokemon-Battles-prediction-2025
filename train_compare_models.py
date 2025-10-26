@@ -41,6 +41,9 @@ train_data = load_train_data(TRAIN_PATH)
 parser = argparse.ArgumentParser(description='Train and compare models. Use --top-k N to train on top N features (requires reports/feature_importances.csv). Use 0 for all features (default).')
 parser.add_argument('--top-k', type=int, default=0, help='Number of top features to use (0 = all)')
 parser.add_argument('--no-interactions', action='store_true', help='Disable interaction features')
+# Add argument for selecting feature importance method
+parser.add_argument('--feature-importance-method', type=str, default='feature_importances.csv',
+                    help='Feature importance file to use (e.g., feature_importances.csv, feature_importances_permutation.csv, feature_importances_rf.csv, feature_importances_rfe.csv)')
 args = parser.parse_args()
 
 # Feature extraction
@@ -55,12 +58,14 @@ else:
 
 # all available features in dataframe
 all_features = [c for c in train_df.columns if c not in ['battle_id', 'player_won']]
-FEATURE_IMPORTANCE_CSV = os.path.join('reports', 'feature_importances.csv')
+# Update feature importance file path
+FEATURE_IMPORTANCE_CSV = os.path.join('reports', args.feature_importance_method)
 TOP_K_FEATURES = args.top_k if args.top_k and args.top_k > 0 else None
 features = None
 
 if TOP_K_FEATURES:
     top_features = None
+    # Update logic to handle different feature importance files
     if os.path.exists(FEATURE_IMPORTANCE_CSV):
         try:
             df_imp = pd.read_csv(FEATURE_IMPORTANCE_CSV)
@@ -70,6 +75,9 @@ if TOP_K_FEATURES:
                     if not sel.empty:
                         df_top = sel.sort_values('ranking', ascending=True)
                         top_features = df_top['feature'].tolist()[:TOP_K_FEATURES]
+                elif 'importance' in df_imp.columns:
+                    df_top = df_imp.sort_values('importance', ascending=False)
+                    top_features = df_top['feature'].tolist()[:TOP_K_FEATURES]
                 else:
                     top_features = df_imp['feature'].tolist()[:TOP_K_FEATURES]
         except Exception as e:

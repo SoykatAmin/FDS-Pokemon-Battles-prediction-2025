@@ -28,7 +28,7 @@ def load_top_features(top_k=DEFAULT_TOP_K):
         try:
             df = pd.read_csv(FEATURES_CSV)
             if 'feature' in df.columns:
-                # RFE-style output
+                # Handle different feature importance formats
                 if 'selected' in df.columns and 'ranking' in df.columns:
                     sel = df[df['selected'] == True]
                     if not sel.empty:
@@ -36,6 +36,12 @@ def load_top_features(top_k=DEFAULT_TOP_K):
                         if top_k == 0:
                             return [f for f in df_top['feature'].tolist()]
                         return [f for f in df_top['feature'].tolist()[:top_k]]
+                elif 'importance' in df.columns:
+                    df_top = df.sort_values('importance', ascending=False)
+                    if top_k == 0:
+                        return [f for f in df_top['feature'].tolist()]
+                    return [f for f in df_top['feature'].tolist()[:top_k]]
+                # Fallback for other formats
                 if top_k == 0:
                     return [f for f in df['feature'].tolist()]
                 return [f for f in df['feature'].tolist()[:top_k]]
@@ -129,7 +135,14 @@ def main():
     parser.add_argument('--top-k', type=int, default=DEFAULT_TOP_K)
     parser.add_argument('--test-path', default=TEST_PATH)
     parser.add_argument('--output', default=None)
+    # Add argument for selecting feature importance method
+    parser.add_argument('--feature-importance-method', type=str, default='feature_importances.csv',
+                        help='Feature importance file to use (e.g., feature_importances.csv, feature_importances_permutation.csv, feature_importances_rf.csv, feature_importances_rfe.csv)')
     args = parser.parse_args()
+
+    # Ensure FEATURES_CSV is defined before use
+    global FEATURES_CSV
+    FEATURES_CSV = os.path.join('reports', args.feature_importance_method)
 
     model_path = find_model_path(args.model_path)
     model_name = os.path.basename(model_path).replace('.joblib', '')
