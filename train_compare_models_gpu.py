@@ -412,14 +412,16 @@ voting_estimators = [
         ('clf', lgb.LGBMClassifier(n_estimators=800, learning_rate=0.04, min_child_samples=20,
                                    verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
                                    reg_alpha=2.5, reg_lambda=3.0, min_split_gain=0.015,
-                                   subsample=0.65, colsample_bytree=0.6, num_leaves=15, max_depth=7))
+                                   subsample=0.65, colsample_bytree=0.6, num_leaves=15, max_depth=7,
+                                   device='gpu')) # <-- GPU_SUPPORT
     ])),
     ('catboost', Pipeline([
         ('pre', preprocessor),
         ('clf', CatBoostClassifier(iterations=500, learning_rate=0.04, depth=6,
-                                   random_state=42, verbose=0, thread_count=4,
+                                   random_state=42, verbose=0,
                                    l2_leaf_reg=2.5, bagging_temperature=0.5,
-                                   random_strength=0.5))
+                                   random_strength=0.5,
+                                   task_type='GPU')) # <-- GPU_SUPPORT
     ]))
 ]
 
