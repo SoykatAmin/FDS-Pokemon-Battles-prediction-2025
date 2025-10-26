@@ -349,34 +349,22 @@ models['extratrees'] = Pipeline([
 
 
 # Stacking ensemble - Using TUNED base learners + NEW MODELS for diversity
+# Note: Base estimators should NOT include preprocessing - StackingClassifier handles this via pipeline wrapper
 stack_estimators = [
-    ('logreg', Pipeline([
-        ('pre', preprocessor),
-        # Updated to improved tuned params
-        ('clf', LogisticRegression(random_state=42, solver='saga', max_iter=10000, penalty='l1', C=0.11242100350620862))
-    ])),
-    ('rf', Pipeline([
-        ('pre', preprocessor),
-        ('clf', RandomForestClassifier(n_estimators=800, random_state=42, n_jobs=-1,
-                                       max_depth=25, min_samples_split=12, min_samples_leaf=1,
-                                       min_impurity_decrease=0.0005, max_features=0.3,
-                                       criterion='entropy', class_weight='balanced_subsample',
-                                       max_samples=0.8, ccp_alpha=0.0005, bootstrap=True))
-    ])),
-    ('lgb', Pipeline([
-        ('pre', preprocessor),
-        ('clf', lgb.LGBMClassifier(n_estimators=800, learning_rate=0.04, min_child_samples=20,
-                                   verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
-                                   reg_alpha=2.5, reg_lambda=3.0, min_split_gain=0.015,
-                                   subsample=0.65, colsample_bytree=0.6, num_leaves=15, max_depth=7))
-    ])),
-    ('catboost', Pipeline([
-        ('pre', preprocessor),
-        ('clf', CatBoostClassifier(iterations=500, learning_rate=0.04, depth=6,
-                                   random_state=42, verbose=0, thread_count=4,
-                                   l2_leaf_reg=2.5, bagging_temperature=0.5,
-                                   random_strength=0.5))
-    ]))
+    ('logreg', LogisticRegression(random_state=42, solver='saga', max_iter=10000, penalty='l1', C=0.11242100350620862)),
+    ('rf', RandomForestClassifier(n_estimators=800, random_state=42, n_jobs=-1,
+                                   max_depth=25, min_samples_split=12, min_samples_leaf=1,
+                                   min_impurity_decrease=0.0005, max_features=0.3,
+                                   criterion='entropy', class_weight='balanced_subsample',
+                                   max_samples=0.8, ccp_alpha=0.0005, bootstrap=True)),
+    ('lgb', lgb.LGBMClassifier(n_estimators=800, learning_rate=0.04, min_child_samples=20,
+                               verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
+                               reg_alpha=2.5, reg_lambda=3.0, min_split_gain=0.015,
+                               subsample=0.65, colsample_bytree=0.6, num_leaves=15, max_depth=7)),
+    ('catboost', CatBoostClassifier(iterations=500, learning_rate=0.04, depth=6,
+                                    random_state=42, verbose=0, thread_count=4,
+                                    l2_leaf_reg=2.5, bagging_temperature=0.5,
+                                    random_strength=0.5))
 ]
 
 stack_clf = StackingClassifier(
@@ -386,40 +374,37 @@ stack_clf = StackingClassifier(
     n_jobs=4,
     passthrough=False
 )
-models['stacking'] = stack_clf
+# Wrap stacking in pipeline so preprocessing is done once before stacking
+models['stacking'] = Pipeline([
+    ('pre', preprocessor),
+    ('stack', stack_clf)
+])
 
 # Voting classifier - Using TUNED base learners + NEW MODELS for diversity
+# Note: Base estimators should NOT include preprocessing - VotingClassifier handles this via pipeline wrapper
 voting_estimators = [
-    ('logreg', Pipeline([
-        ('pre', preprocessor),
-        ('clf', LogisticRegression(random_state=42, solver='saga', max_iter=10000, penalty='l2', C=0.01))
-    ])),
-    ('rf', Pipeline([
-        ('pre', preprocessor),
-        ('clf', RandomForestClassifier(n_estimators=800, random_state=42, n_jobs=-1,
-                                       max_depth=25, min_samples_split=12, min_samples_leaf=1,
-                                       min_impurity_decrease=0.0005, max_features=0.3,
-                                       criterion='entropy', class_weight='balanced_subsample',
-                                       max_samples=0.8, ccp_alpha=0.0005, bootstrap=True))
-    ])),
-    ('lgb', Pipeline([
-        ('pre', preprocessor),
-        ('clf', lgb.LGBMClassifier(n_estimators=800, learning_rate=0.04, min_child_samples=20,
-                                   verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
-                                   reg_alpha=2.5, reg_lambda=3.0, min_split_gain=0.015,
-                                   subsample=0.65, colsample_bytree=0.6, num_leaves=15, max_depth=7))
-    ])),
-    ('catboost', Pipeline([
-        ('pre', preprocessor),
-        ('clf', CatBoostClassifier(iterations=500, learning_rate=0.04, depth=6,
-                                   random_state=42, verbose=0, thread_count=4,
-                                   l2_leaf_reg=2.5, bagging_temperature=0.5,
-                                   random_strength=0.5))
-    ]))
+    ('logreg', LogisticRegression(random_state=42, solver='saga', max_iter=10000, penalty='l2', C=0.01)),
+    ('rf', RandomForestClassifier(n_estimators=800, random_state=42, n_jobs=-1,
+                                   max_depth=25, min_samples_split=12, min_samples_leaf=1,
+                                   min_impurity_decrease=0.0005, max_features=0.3,
+                                   criterion='entropy', class_weight='balanced_subsample',
+                                   max_samples=0.8, ccp_alpha=0.0005, bootstrap=True)),
+    ('lgb', lgb.LGBMClassifier(n_estimators=800, learning_rate=0.04, min_child_samples=20,
+                               verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
+                               reg_alpha=2.5, reg_lambda=3.0, min_split_gain=0.015,
+                               subsample=0.65, colsample_bytree=0.6, num_leaves=15, max_depth=7)),
+    ('catboost', CatBoostClassifier(iterations=500, learning_rate=0.04, depth=6,
+                                    random_state=42, verbose=0, thread_count=4,
+                                    l2_leaf_reg=2.5, bagging_temperature=0.5,
+                                    random_strength=0.5))
 ]
 
 voting_clf = VotingClassifier(estimators=voting_estimators, voting='soft', n_jobs=4)
-models['voting'] = voting_clf
+# Wrap voting in pipeline so preprocessing is done once before voting
+models['voting'] = Pipeline([
+    ('pre', preprocessor),
+    ('vote', voting_clf)
+])
 
 # Cross-validation
 cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
