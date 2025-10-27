@@ -135,6 +135,10 @@ def main():
     parser.add_argument('--top-k', type=int, default=DEFAULT_TOP_K)
     parser.add_argument('--test-path', default=TEST_PATH)
     parser.add_argument('--output', default=None)
+    parser.add_argument('--threshold', type=float, default=None,
+                        help='Classification threshold for predictions (default: None, uses balanced 50/50)')
+    parser.add_argument('--balanced', action='store_true',
+                        help='Force balanced predictions (2500 wins, 2500 losses) by ranking probabilities')
     # Add argument for selecting feature importance method
     parser.add_argument('--feature-importance-method', type=str, default='feature_importances.csv',
                         help='Feature importance file to use (e.g., feature_importances.csv, feature_importances_permutation.csv, feature_importances_rf.csv, feature_importances_rfe.csv)')
@@ -175,17 +179,45 @@ def main():
     print('Aligning test data to model inputs...')
     X_align = align_df_for_model(test_df, chosen, model)
 
-    print('Generating predictions...')
+    # Get probability predictions
+    print('Generating probability predictions...')
     try:
-        preds = model.predict(X_align)
+        proba = model.predict_proba(X_align)[:, 1]
     except Exception:
         # last-resort try with numpy
-        preds = model.predict(X_align.values)
+        try:
+            proba = model.predict_proba(X_align.values)[:, 1]
+        except:
+            print('Error: Model does not support predict_proba')
+            raise
+    
+    # Determine predictions based on balanced flag or threshold
+    if args.balanced or args.threshold is None:
+        # Balanced approach: rank by probability and take top 50%
+        print('Using balanced approach: selecting top 2500 probabilities as wins...')
+        n_wins = len(proba) // 2  # 2500 for 5000 test samples
+        # Get indices of top n_wins probabilities
+        top_indices = np.argsort(proba)[-n_wins:]
+        preds = np.zeros(len(proba), dtype=int)
+        preds[top_indices] = 1
+        effective_threshold = np.sort(proba)[-n_wins]
+        print(f'Effective threshold: {effective_threshold:.4f}')
+    else:
+        # Threshold-based approach
+        print(f'Using threshold={args.threshold:.2f}...')
+        preds = (proba >= args.threshold).astype(int)
+        effective_threshold = args.threshold
 
-    submission_filename = args.output or f'submission_top{args.top_k}_{model_name}.csv'
+    # Prepare filename
+    if args.balanced or args.threshold is None:
+        submission_filename = args.output or f'submission_top{args.top_k}_{model_name}_balanced.csv'
+    else:
+        submission_filename = args.output or f'submission_top{args.top_k}_{model_name}_threshold{args.threshold:.2f}.csv'
+    
     sub_df = pd.DataFrame({'battle_id': test_df['battle_id'], 'player_won': preds})
     sub_df.to_csv(submission_filename, index=False)
     print(f'Submission saved to {submission_filename} (total {len(sub_df)} rows)')
+    print(f'Predictions: {preds.sum()} wins ({preds.sum()/len(preds)*100:.1f}%), {len(preds)-preds.sum()} losses ({(len(preds)-preds.sum())/len(preds)*100:.1f}%)')
 
 
 if __name__ == '__main__':
