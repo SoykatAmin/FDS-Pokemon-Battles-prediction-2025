@@ -333,6 +333,10 @@ def main():
     # Save results
     reducer.save_results(output_file=f'{args.output_dir}/reduced_features_{args.strategy}.json')
     
+    # Also save kept features as CSV
+    csv_file = Path(args.output_dir) / f"reduced_features_{args.strategy}.csv"
+    pd.DataFrame(sorted(reducer.features_to_keep), columns=['feature']).to_csv(csv_file, index=False)
+    print(f"✓ Saved kept features CSV to: {csv_file}")
     print("\n" + "="*80)
     print("REDUCTION COMPLETE!")
     print("="*80)

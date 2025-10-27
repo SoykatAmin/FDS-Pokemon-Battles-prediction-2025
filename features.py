@@ -1654,11 +1654,15 @@ def create_simple_features(data):
         eps = 1e-8
         p1_dmg = float(features.get('p1_total_damage_dealt_est', 0.0))
         p2_dmg = float(features.get('p2_total_damage_dealt_est', 0.0))
-        features['damage_efficiency_ratio'] = p1_dmg / (p2_dmg + eps)
+        # Cap damage efficiency ratio to prevent extreme values
+        raw_dmg_ratio = p1_dmg / (p2_dmg + eps)
+        features['damage_efficiency_ratio'] = float(np.clip(raw_dmg_ratio, 0.1, 10.0))
 
         p1_inf = float(features.get('p1_status_inflictions', 0.0))
         p2_inf = float(features.get('p2_status_inflictions', 0.0))
-        features['status_control_ratio'] = p1_inf / (p2_inf + eps)
+        # Cap ratio to prevent extreme values (max 10x advantage is sufficient signal)
+        raw_ratio = p1_inf / (p2_inf + eps)
+        features['status_control_ratio'] = float(np.clip(raw_ratio, 0.1, 10.0))
 
         # === NEW: Late-Game State Features (Turns 20-30) ===
         # Recalculate damage efficiency and status control for only the late game
@@ -1703,11 +1707,138 @@ def create_simple_features(data):
         p2_late_inf = count_inflictions_late_game(p1_status_by_turn)
         features['p1_late_game_status_inflictions'] = p1_late_inf
         features['p2_late_game_status_inflictions'] = p2_late_inf
-        features['late_game_status_control_ratio'] = float(p1_late_inf) / (float(p2_late_inf) + eps)
+        # Cap late game status control ratio
+        raw_late_ratio = float(p1_late_inf) / (float(p2_late_inf) + eps)
+        features['late_game_status_control_ratio'] = float(np.clip(raw_late_ratio, 0.1, 10.0))
 
         p1_sw = float(features.get('p1_switches', 0.0))
         p2_sw = float(features.get('p2_switches', 0.0))
-        features['switch_ratio'] = p1_sw / (p2_sw + eps)
+        # Cap switch ratio
+        raw_switch_ratio = p1_sw / (p2_sw + eps)
+        features['switch_ratio'] = float(np.clip(raw_switch_ratio, 0.1, 10.0))
+
+        # === STATUS TIMING FEATURES ===
+        # Captures WHEN statuses were inflicted (early pressure vs late-game clutch)
+        # and HOW they relate to game events (switch punishes, multi-status overlap)
+        
+        def extract_status_timing(status_by_turn, total_turns):
+            """Extract timing information about status inflictions"""
+            turns = sorted(status_by_turn.keys())
+            if not turns:
+                return {
+                    'infliction_turns': [],
+                    'avg_infliction_turn': 0.0,
+                    'earliest_infliction_turn': 0.0,
+                    'latest_infliction_turn': 0.0,
+                    'status_duration_total': 0,
+                    'multi_status_count': 0
+                }
+            
+            infliction_turns = []
+            status_duration = 0
+            multi_status_count = 0
+            prev_status = status_by_turn.get(turns[0], 'nostatus')
+            current_status_start = None
+            
+            for i, tt in enumerate(turns[1:], start=1):
+                cur_status = status_by_turn.get(tt, prev_status)
+                
+                # Status infliction detected
+                if cur_status != prev_status and cur_status != 'nostatus':
+                    infliction_turns.append(tt)
+                    
+                    # If already had a different status, this is multi-status
+                    if prev_status != 'nostatus':
+                        multi_status_count += 1
+                    
+                    current_status_start = tt
+                
+                # Count duration of current status
+                if cur_status != 'nostatus':
+                    status_duration += 1
+                
+                prev_status = cur_status
+            
+            # Normalize turn numbers to [0, 1] range
+            norm_turns = [t / max(total_turns, 1) for t in infliction_turns]
+            
+            return {
+                'infliction_turns': infliction_turns,
+                'avg_infliction_turn': np.mean(norm_turns) if norm_turns else 0.0,
+                'earliest_infliction_turn': min(norm_turns) if norm_turns else 0.0,
+                'latest_infliction_turn': max(norm_turns) if norm_turns else 0.0,
+                'status_duration_total': status_duration,
+                'multi_status_count': multi_status_count
+            }
+        
+        # Extract timing for both players (note: p1 inflicts on p2, p2 inflicts on p1)
+        p1_status_timing = extract_status_timing(p2_status_by_turn, max_turns)  # P1's inflictions on P2
+        p2_status_timing = extract_status_timing(p1_status_by_turn, max_turns)  # P2's inflictions on P1
+        
+        # Average turn when status was inflicted (normalized 0-1)
+        # Early infliction (0.0-0.3) = early pressure
+        # Late infliction (0.7-1.0) = clutch status for finish
+        features['p1_status_infliction_turn_avg'] = float(p1_status_timing['avg_infliction_turn'])
+        features['p2_status_infliction_turn_avg'] = float(p2_status_timing['avg_infliction_turn'])
+        
+        # Multi-status overlap: times a new status was inflicted while target already had one
+        # Indicates status spam/pressure or poor status timing
+        features['p1_multi_status_overlap_count'] = int(p1_status_timing['multi_status_count'])
+        features['p2_multi_status_overlap_count'] = int(p2_status_timing['multi_status_count'])
+        
+        # Total turns opponent spent under status effect (measure of status effectiveness)
+        features['p1_status_duration_total'] = int(p1_status_timing['status_duration_total'])
+        features['p2_status_duration_total'] = int(p2_status_timing['status_duration_total'])
+        
+        # Status immediately after switch: count times status was inflicted within 1 turn of opponent switching
+        # This captures punishing switches with status moves (common competitive strategy)
+        def count_status_after_switch(status_by_turn, name_by_turn):
+            turns = sorted(set(status_by_turn.keys()) & set(name_by_turn.keys()))
+            if len(turns) < 2:
+                return 0
+            
+            status_after_switch = 0
+            prev_name = name_by_turn.get(turns[0], '')
+            prev_status = status_by_turn.get(turns[0], 'nostatus')
+            
+            for tt in turns[1:]:
+                cur_name = name_by_turn.get(tt, prev_name)
+                cur_status = status_by_turn.get(tt, prev_status)
+                
+                # Switch detected on previous turn, status inflicted this turn
+                if cur_name != prev_name and prev_name != '' and cur_name != '':
+                    # Check if status was inflicted within next turn
+                    next_turn = tt + 1 if tt + 1 in status_by_turn else tt
+                    next_status = status_by_turn.get(next_turn, cur_status)
+                    if next_status != cur_status and next_status != 'nostatus':
+                        status_after_switch += 1
+                
+                prev_name = cur_name
+                prev_status = cur_status
+            
+            return int(status_after_switch)
+        
+        # P1 inflicting status on P2 after P2 switches
+        features['p1_status_immediately_after_switch'] = count_status_after_switch(p2_status_by_turn, p2_name_by_turn)
+        # P2 inflicting status on P1 after P1 switches
+        features['p2_status_immediately_after_switch'] = count_status_after_switch(p1_status_by_turn, p1_name_by_turn)
+        
+        # Derived timing features
+        # Early status pressure: did player inflict status in first 30% of battle?
+        features['p1_early_status_pressure'] = int(p1_status_timing['earliest_infliction_turn'] < 0.3 and p1_status_timing['earliest_infliction_turn'] > 0)
+        features['p2_early_status_pressure'] = int(p2_status_timing['earliest_infliction_turn'] < 0.3 and p2_status_timing['earliest_infliction_turn'] > 0)
+        
+        # Late status clutch: did player inflict status in last 30% of battle?
+        features['p1_late_status_clutch'] = int(p1_status_timing['latest_infliction_turn'] > 0.7)
+        features['p2_late_status_clutch'] = int(p2_status_timing['latest_infliction_turn'] > 0.7)
+        
+        # Status timing difference: who inflicted status earlier in the battle?
+        # Negative = P1 inflicted earlier (offensive advantage)
+        # Positive = P2 inflicted earlier
+        if p1_status_timing['avg_infliction_turn'] > 0 and p2_status_timing['avg_infliction_turn'] > 0:
+            features['status_timing_difference'] = float(p1_status_timing['avg_infliction_turn'] - p2_status_timing['avg_infliction_turn'])
+        else:
+            features['status_timing_difference'] = 0.0
 
         # --- HP momentum: change in HP advantage over the last 5 turns ---
         # default turn indices (max_turns defined earlier)
@@ -2120,7 +2251,10 @@ def create_simple_features(data):
             features['p1_late_hp_remaining'] = 0.0
         
         # 32. Battle Control Score - Combined metric of momentum, damage, and HP advantage (strong feature)
-        features['p1_battle_control'] = (
+        # Normalize by actual battle length (number of turns with HP data)
+        actual_turns = max(1, len(p1_hp_by_turn))  # At least 1 to avoid division by zero
+        
+        p1_battle_control_raw = (
             features.get('p1_max_momentum_streak', 0) * 0.3 +
             features.get('p1_turns_with_hp_lead', 0) * 0.3 +
             (features.get('damage_efficiency_ratio', 1.0) - 1.0) * 10 +
@@ -2133,14 +2267,53 @@ def create_simple_features(data):
         else:
             p2_damage_factor = -10.0
         
-        features['p2_battle_control'] = (
+        p2_battle_control_raw = (
             features.get('p2_max_momentum_streak', 0) * 0.3 +
             features.get('p2_turns_with_hp_lead', 0) * 0.3 +
             p2_damage_factor +
             features.get('p2_max_pressure_window', 0) * 0.2
         )
         
+        # Normalize by turn count to make comparable across battles of different lengths
+        features['p1_battle_control'] = float(p1_battle_control_raw / actual_turns)
+        features['p2_battle_control'] = float(p2_battle_control_raw / actual_turns)
         features['battle_control_diff'] = features['p1_battle_control'] - features['p2_battle_control']
+        
+        # Add control momentum: how control changed over time
+        # Calculate control per phase (early/mid/late) to capture momentum shifts
+        early_control_p1 = (
+            features.get('p1_early_game_boosts', 0) * 0.5 +
+            features.get('early_game_hp_advantage', 0) * 0.5
+        )
+        early_control_p2 = (
+            features.get('p2_early_game_boosts', 0) * 0.5 +
+            features.get('early_game_hp_advantage', 0) * -0.5  # Negative for P2
+        )
+        
+        late_control_p1 = (
+            features.get('p1_late_game_damage', 0) * 0.01 +  # Scale down damage
+            features.get('late_game_hp_advantage', 0) * 0.5
+        )
+        late_control_p2 = (
+            features.get('p2_late_game_damage', 0) * 0.01 +
+            features.get('late_game_hp_advantage', 0) * -0.5
+        )
+        
+        # Control momentum: late - early (positive = gaining control, negative = losing control)
+        features['p1_control_momentum'] = float(late_control_p1 - early_control_p1)
+        features['p2_control_momentum'] = float(late_control_p2 - early_control_p2)
+        features['control_momentum_diff'] = features['p1_control_momentum'] - features['p2_control_momentum']
+        
+        # Control volatility: how much control fluctuated (high volatility = back-and-forth battle)
+        if len(p1_hp_by_turn) > 3:
+            hp_leads_p1 = [1 if p1_hp_by_turn.get(t, 0) > p2_hp_by_turn.get(t, 0) else 0 
+                          for t in sorted(p1_hp_by_turn.keys())]
+            # Count lead changes
+            lead_changes = sum(1 for i in range(1, len(hp_leads_p1)) 
+                             if hp_leads_p1[i] != hp_leads_p1[i-1])
+            features['control_volatility'] = float(lead_changes / len(hp_leads_p1))
+        else:
+            features['control_volatility'] = 0.0
         
         
         # 34. Critical Moment Performance - Performance in close HP situations
@@ -2300,8 +2473,12 @@ def add_interaction_features(df):
         df['control_x_damage_eff'] = df['battle_control_diff'] * df['damage_efficiency_ratio']
     
     # 2. Status Control × Battle Control (status enables control)
+    # Use log-scaled version to prevent extreme values (was causing 87M outliers)
     if 'status_control_ratio' in df.columns and 'battle_control_diff' in df.columns:
-        df['status_x_control'] = df['status_control_ratio'] * df['battle_control_diff']
+        # Log transform status_control_ratio to compress extreme values
+        # log(10) ≈ 2.3, log(0.1) ≈ -2.3, so range is roughly [-2.3, 2.3]
+        status_log = np.log(df['status_control_ratio'].clip(lower=0.01))
+        df['status_x_control'] = status_log * df['battle_control_diff']
     
     # 3. Type Advantage × Speed Advantage (faster + super effective)
     if 'lead_type_advantage' in df.columns and 'base_spe_diff' in df.columns:
@@ -2328,8 +2505,11 @@ def add_interaction_features(df):
         df['dpt_x_control'] = df['damage_per_turn_ratio'] * df['battle_control_diff']
     
     # 8. Switch Ratio × Battle Control (switching strategy effectiveness)
+    # Use log-scaled version to prevent extreme values (was causing 9M outliers)
     if 'switch_ratio' in df.columns and 'battle_control_diff' in df.columns:
-        df['switch_x_control'] = df['switch_ratio'] * df['battle_control_diff']
+        # Log transform switch_ratio to compress extreme values
+        switch_log = np.log(df['switch_ratio'].clip(lower=0.01))
+        df['switch_x_control'] = switch_log * df['battle_control_diff']
     
     # 9. Fainted Diff × Damage Efficiency (finishing power)
     if 'fainted_count_diff' in df.columns and 'damage_efficiency_ratio' in df.columns:
