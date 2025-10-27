@@ -2,6 +2,7 @@ import os
 import joblib
 import pandas as pd
 import numpy as np
+from sklearn.neighbors import KNeighborsClassifier
 from sklearn.pipeline import Pipeline
 from sklearn.impute import SimpleImputer
 from sklearn.preprocessing import StandardScaler
@@ -9,7 +10,7 @@ from sklearn.model_selection import StratifiedKFold, cross_validate
 from sklearn.linear_model import LogisticRegression
 from sklearn.ensemble import RandomForestClassifier, ExtraTreesClassifier, GradientBoostingClassifier
 from sklearn.ensemble import StackingClassifier, VotingClassifier
-from sklearn.svm import LinearSVC
+from sklearn.svm import SVC, LinearSVC
 import lightgbm as lgb
 import xgboost as xgb
 from catboost import CatBoostClassifier
@@ -20,6 +21,7 @@ from sklearn.model_selection import train_test_split
 import argparse
 from load_data import load_train_data
 from features import create_simple_features, add_interaction_features
+from sklearn.calibration import CalibratedClassifierCV
 
 # Configure matplotlib to use non-interactive backend to avoid tkinter warnings
 import matplotlib
@@ -346,17 +348,21 @@ models['extratrees'] = Pipeline([
                                   min_samples_leaf=8, min_samples_split=22,
                                   random_state=42, n_jobs=-1))
 ])
+models['svm_rbf'] = Pipeline([
+    ('pre', preprocessor),
+    ('clf', SVC(kernel='rbf', probability=True, C=1.0, gamma='scale', random_state=42))
+])
+models['knn'] = Pipeline([
+    ('pre', preprocessor),
+    ('clf', KNeighborsClassifier(n_neighbors=11, weights='distance', n_jobs=-1))
+])
 
 
 # Stacking ensemble - Using TUNED base learners + NEW MODELS for diversity
 # Note: Base estimators should NOT include preprocessing - StackingClassifier handles this via pipeline wrapper
+# Note: LinearSVC wrapped in CalibratedClassifierCV to enable predict_proba
 stack_estimators = [
     ('logreg', LogisticRegression(random_state=42, solver='saga', max_iter=10000, penalty='l1', C=0.11242100350620862)),
-    ('rf', RandomForestClassifier(n_estimators=800, random_state=42, n_jobs=-1,
-                                   max_depth=25, min_samples_split=12, min_samples_leaf=1,
-                                   min_impurity_decrease=0.0005, max_features=0.3,
-                                   criterion='entropy', class_weight='balanced_subsample',
-                                   max_samples=0.8, ccp_alpha=0.0005, bootstrap=True)),
     ('lgb', lgb.LGBMClassifier(n_estimators=800, learning_rate=0.04, min_child_samples=20,
                                verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
                                reg_alpha=2.5, reg_lambda=3.0, min_split_gain=0.015,
@@ -364,8 +370,18 @@ stack_estimators = [
     ('catboost', CatBoostClassifier(iterations=500, learning_rate=0.04, depth=6,
                                     random_state=42, verbose=0, thread_count=4,
                                     l2_leaf_reg=2.5, bagging_temperature=0.5,
-                                    random_strength=0.5))
-]
+                                    random_strength=0.5)),
+    ('gradientboost', GradientBoostingClassifier(n_estimators=400, learning_rate=0.06572929284732229,
+                                       max_depth=3, max_features='sqrt', min_impurity_decrease=0.005,
+                                       min_samples_leaf=2, min_samples_split=22,
+                                       subsample=0.7238915822865458, random_state=42)),
+    ('linearsvc', CalibratedClassifierCV(
+        LinearSVC(C=3.746401188473625, class_weight='balanced', loss='hinge',
+                  max_iter=20000, penalty='l2', random_state=42, dual=True),
+        cv=3, method='sigmoid')),
+    ('xgb', xgb.XGBClassifier(n_estimators=400, learning_rate=0.04, eval_metric='logloss',
+                              verbosity=0, random_state=42, n_jobs=4))
+]   
 
 stack_clf = StackingClassifier(
     estimators=stack_estimators,
@@ -382,13 +398,10 @@ models['stacking'] = Pipeline([
 
 # Voting classifier - Using TUNED base learners + NEW MODELS for diversity
 # Note: Base estimators should NOT include preprocessing - VotingClassifier handles this via pipeline wrapper
+# Note: LinearSVC wrapped in CalibratedClassifierCV to enable predict_proba for soft voting
+
 voting_estimators = [
-    ('logreg', LogisticRegression(random_state=42, solver='saga', max_iter=10000, penalty='l2', C=0.01)),
-    ('rf', RandomForestClassifier(n_estimators=800, random_state=42, n_jobs=-1,
-                                   max_depth=25, min_samples_split=12, min_samples_leaf=1,
-                                   min_impurity_decrease=0.0005, max_features=0.3,
-                                   criterion='entropy', class_weight='balanced_subsample',
-                                   max_samples=0.8, ccp_alpha=0.0005, bootstrap=True)),
+    ('logreg', LogisticRegression(random_state=42, solver='saga', max_iter=10000, penalty='l1', C=0.11242100350620862)),
     ('lgb', lgb.LGBMClassifier(n_estimators=800, learning_rate=0.04, min_child_samples=20,
                                verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
                                reg_alpha=2.5, reg_lambda=3.0, min_split_gain=0.015,
@@ -396,7 +409,17 @@ voting_estimators = [
     ('catboost', CatBoostClassifier(iterations=500, learning_rate=0.04, depth=6,
                                     random_state=42, verbose=0, thread_count=4,
                                     l2_leaf_reg=2.5, bagging_temperature=0.5,
-                                    random_strength=0.5))
+                                    random_strength=0.5)),
+    ('gradientboost', GradientBoostingClassifier(n_estimators=400, learning_rate=0.06572929284732229,
+                                       max_depth=3, max_features='sqrt', min_impurity_decrease=0.005,
+                                       min_samples_leaf=2, min_samples_split=22,
+                                       subsample=0.7238915822865458, random_state=42)),
+    ('linearsvc', CalibratedClassifierCV(
+        LinearSVC(C=3.746401188473625, class_weight='balanced', loss='hinge',
+                  max_iter=20000, penalty='l2', random_state=42, dual=True),
+        cv=3, method='sigmoid')),
+    ('xgb', xgb.XGBClassifier(n_estimators=400, learning_rate=0.04, eval_metric='logloss',
+                              verbosity=0, random_state=42, n_jobs=4))
 ]
 
 voting_clf = VotingClassifier(estimators=voting_estimators, voting='soft', n_jobs=4)
