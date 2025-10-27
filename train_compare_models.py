@@ -42,7 +42,7 @@ parser = argparse.ArgumentParser(description='Train and compare models. Use --to
 parser.add_argument('--top-k', type=int, default=0, help='Number of top features to use (0 = all)')
 parser.add_argument('--no-interactions', action='store_true', help='Disable interaction features')
 # Add argument for selecting feature importance method
-parser.add_argument('--feature-importance-method', type=str, default='feature_importances.csv',
+parser.add_argument('--feature-importance-method', type=str, default='dsfsdf',
                     help='Feature importance file to use (e.g., feature_importances.csv, feature_importances_permutation.csv, feature_importances_rf.csv, feature_importances_rfe.csv)')
 args = parser.parse_args()
 
@@ -94,7 +94,7 @@ if TOP_K_FEATURES:
         features = all_features
 else:
     features = all_features
-    print(f'Using all {len(features)} features (no --top-k or top-k=0)')
+    print(f'Using all {len(features)} features from {FEATURE_IMPORTANCE_CSV} (no --top-k or top-k=0)')
 
 X = train_df[features].values # Convert to numpy immediately
 y = train_df['player_won'].values
@@ -335,7 +335,7 @@ models['gradientboost'] = Pipeline([
 models['linearsvc'] = Pipeline([
     ('pre', preprocessor),
     ('clf', LinearSVC(C=3.746401188473625, class_weight='balanced', loss='hinge',
-                      max_iter=10000, penalty='l2', random_state=42, dual=True))
+                      max_iter=20000, penalty='l2', random_state=42, dual=True))
 ])
 
 # ExtraTrees - TUNED parameters (Best CV score: 0.8192)
