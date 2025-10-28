@@ -31,6 +31,18 @@ import matplotlib.pyplot as plt
 import warnings
 warnings.filterwarnings("ignore", message="X does not have valid feature names")
 
+# Detect GPU availability
+try:
+    import torch
+    USE_GPU = torch.cuda.is_available()
+    if USE_GPU:
+        print("GPU detected! Will use GPU acceleration for compatible models.")
+    else:
+        print("No GPU detected. Using CPU.")
+except ImportError:
+    USE_GPU = False
+    print("PyTorch not installed. Using CPU.")
+
 # Paths
 TRAIN_PATH = os.path.join('dataset', 'train.jsonl')
 REPORT_CSV = 'reports/model_comparison.csv'
@@ -301,7 +313,8 @@ models = {
         ('clf', lgb.LGBMClassifier(n_estimators=800, learning_rate=0.04, min_child_samples=20,
                                    verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
                                    reg_alpha=2.5, reg_lambda=3.0, min_split_gain=0.015,
-                                   subsample=0.65, colsample_bytree=0.6, num_leaves=15, max_depth=7))
+                                   subsample=0.65, colsample_bytree=0.6, num_leaves=15, max_depth=7,
+                                   device='gpu' if USE_GPU else 'cpu'))
     ])
 }
 
@@ -311,7 +324,8 @@ models['xgb'] = Pipeline([
     ('clf', xgb.XGBClassifier(n_estimators=400, learning_rate=0.04, eval_metric='logloss',
                               verbosity=0, random_state=42, n_jobs=4,
                               reg_alpha=2.5, reg_lambda=3.0, subsample=0.65, colsample_bytree=0.7,
-                              max_depth=6, min_child_weight=10, gamma=0.03))
+                              max_depth=6, min_child_weight=10, gamma=0.03,
+                              tree_method='gpu_hist' if USE_GPU else 'hist'))
 ])
 
 # Add CatBoost - TUNED parameters (Best CV score: 0.8960 - BEST PERFORMER!)
@@ -320,7 +334,8 @@ models['catboost'] = Pipeline([
     ('clf', CatBoostClassifier(iterations=500, learning_rate=0.04, depth=6,
                                random_state=42, verbose=0, thread_count=4,
                                l2_leaf_reg=2.5, bagging_temperature=0.5,
-                               random_strength=0.5))
+                               random_strength=0.5,
+                               task_type='GPU' if USE_GPU else 'CPU'))
 ])
 
 # Add NEW MODELS for diversity (tuned with tune_new_models.py)
@@ -366,11 +381,13 @@ stack_estimators = [
     ('lgb', lgb.LGBMClassifier(n_estimators=800, learning_rate=0.04, min_child_samples=20,
                                verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
                                reg_alpha=2.5, reg_lambda=3.0, min_split_gain=0.015,
-                               subsample=0.65, colsample_bytree=0.6, num_leaves=15, max_depth=7)),
+                               subsample=0.65, colsample_bytree=0.6, num_leaves=15, max_depth=7,
+                               device='gpu' if USE_GPU else 'cpu')),
     ('catboost', CatBoostClassifier(iterations=500, learning_rate=0.04, depth=6,
                                     random_state=42, verbose=0, thread_count=4,
                                     l2_leaf_reg=2.5, bagging_temperature=0.5,
-                                    random_strength=0.5)),
+                                    random_strength=0.5,
+                                    task_type='GPU' if USE_GPU else 'CPU')),
     ('gradientboost', GradientBoostingClassifier(n_estimators=400, learning_rate=0.06572929284732229,
                                        max_depth=3, max_features='sqrt', min_impurity_decrease=0.005,
                                        min_samples_leaf=2, min_samples_split=22,
@@ -380,7 +397,8 @@ stack_estimators = [
                   max_iter=20000, penalty='l2', random_state=42, dual=True),
         cv=3, method='sigmoid')),
     ('xgb', xgb.XGBClassifier(n_estimators=400, learning_rate=0.04, eval_metric='logloss',
-                              verbosity=0, random_state=42, n_jobs=4))
+                              verbosity=0, random_state=42, n_jobs=4,
+                              tree_method='gpu_hist' if USE_GPU else 'hist'))
 ]   
 
 stack_clf = StackingClassifier(
@@ -405,11 +423,13 @@ voting_estimators = [
     ('lgb', lgb.LGBMClassifier(n_estimators=800, learning_rate=0.04, min_child_samples=20,
                                verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
                                reg_alpha=2.5, reg_lambda=3.0, min_split_gain=0.015,
-                               subsample=0.65, colsample_bytree=0.6, num_leaves=15, max_depth=7)),
+                               subsample=0.65, colsample_bytree=0.6, num_leaves=15, max_depth=7,
+                               device='gpu' if USE_GPU else 'cpu')),
     ('catboost', CatBoostClassifier(iterations=500, learning_rate=0.04, depth=6,
                                     random_state=42, verbose=0, thread_count=4,
                                     l2_leaf_reg=2.5, bagging_temperature=0.5,
-                                    random_strength=0.5)),
+                                    random_strength=0.5,
+                                    task_type='GPU' if USE_GPU else 'CPU')),
     ('gradientboost', GradientBoostingClassifier(n_estimators=400, learning_rate=0.06572929284732229,
                                        max_depth=3, max_features='sqrt', min_impurity_decrease=0.005,
                                        min_samples_leaf=2, min_samples_split=22,
@@ -419,7 +439,8 @@ voting_estimators = [
                   max_iter=20000, penalty='l2', random_state=42, dual=True),
         cv=3, method='sigmoid')),
     ('xgb', xgb.XGBClassifier(n_estimators=400, learning_rate=0.04, eval_metric='logloss',
-                              verbosity=0, random_state=42, n_jobs=4))
+                              verbosity=0, random_state=42, n_jobs=4,
+                              tree_method='gpu_hist' if USE_GPU else 'hist'))
 ]
 
 voting_clf = VotingClassifier(estimators=voting_estimators, voting='soft', n_jobs=4)
