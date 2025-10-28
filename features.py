@@ -1027,6 +1027,159 @@ def create_simple_features(data):
         features['p2_hp_avg'] = p2_avg
 
         # ============================================
+        # === MOMENTUM/TREND FEATURES (NEW) ===
+        # ============================================
+        # Capture HP momentum and trends to identify comeback potential or collapse
+        
+        def compute_momentum_features(hp_by_turn):
+            """
+            Compute momentum and trend features from HP trajectory.
+            Returns: dict with momentum, volatility, trend metrics
+            """
+            turns = sorted(hp_by_turn.keys())
+            if len(turns) < 3:
+                return {
+                    'hp_momentum': 0.0,
+                    'hp_volatility': 0.0,
+                    'early_late_hp_diff': 0.0,
+                    'hp_trend_acceleration': 0.0,
+                    'hp_loss_rate_early': 0.0,
+                    'hp_loss_rate_late': 0.0,
+                    'hp_recovery_count': 0,
+                    'hp_stable_turns': 0
+                }
+            
+            hp_values = np.array([hp_by_turn[t] for t in turns], dtype=float)
+            
+            # 1. HP Momentum: difference between late-game and early-game average HP
+            # Positive momentum = recovering/maintaining HP, Negative = collapsing
+            mid_point = len(turns) // 2
+            early_hp_avg = float(np.mean(hp_values[:mid_point])) if mid_point > 0 else hp_values[0]
+            late_hp_avg = float(np.mean(hp_values[mid_point:])) if mid_point < len(hp_values) else hp_values[-1]
+            hp_momentum = late_hp_avg - early_hp_avg
+            
+            # 2. HP Volatility: standard deviation of HP changes (turn-to-turn)
+            hp_changes = np.diff(hp_values)
+            hp_volatility = float(np.std(hp_changes)) if len(hp_changes) > 0 else 0.0
+            
+            # 3. Early vs Late HP differential (absolute positions)
+            early_hp = hp_values[0] if len(hp_values) > 0 else 0.0
+            late_hp = hp_values[-1] if len(hp_values) > 0 else 0.0
+            early_late_hp_diff = late_hp - early_hp
+            
+            # 4. Trend Acceleration: is HP loss accelerating or decelerating?
+            # Compare first half slope vs second half slope
+            if len(turns) >= 4:
+                first_half_turns = turns[:mid_point]
+                second_half_turns = turns[mid_point:]
+                first_half_hp = hp_values[:mid_point]
+                second_half_hp = hp_values[mid_point:]
+                
+                first_slope = float(np.polyfit(first_half_turns, first_half_hp, 1)[0]) if len(first_half_turns) >= 2 else 0.0
+                second_slope = float(np.polyfit(second_half_turns, second_half_hp, 1)[0]) if len(second_half_turns) >= 2 else 0.0
+                hp_trend_acceleration = second_slope - first_slope  # Positive = slowing HP loss (recovering)
+            else:
+                hp_trend_acceleration = 0.0
+            
+            # 5. HP Loss Rate (early vs late)
+            early_turns_count = mid_point if mid_point > 0 else 1
+            late_turns_count = len(turns) - mid_point if mid_point < len(turns) else 1
+            
+            early_hp_loss = early_hp - early_hp_avg
+            late_hp_loss = late_hp_avg - late_hp
+            
+            hp_loss_rate_early = early_hp_loss / early_turns_count if early_turns_count > 0 else 0.0
+            hp_loss_rate_late = late_hp_loss / late_turns_count if late_turns_count > 0 else 0.0
+            
+            # 6. HP Recovery Count: number of turns where HP increased
+            hp_recovery_count = int(np.sum(hp_changes > 0)) if len(hp_changes) > 0 else 0
+            
+            # 7. HP Stable Turns: number of turns where HP didn't change much (<5% change)
+            hp_stable_turns = int(np.sum(np.abs(hp_changes) < 0.05)) if len(hp_changes) > 0 else 0
+            
+            return {
+                'hp_momentum': float(hp_momentum),
+                'hp_volatility': float(hp_volatility),
+                'early_late_hp_diff': float(early_late_hp_diff),
+                'hp_trend_acceleration': float(hp_trend_acceleration),
+                'hp_loss_rate_early': float(hp_loss_rate_early),
+                'hp_loss_rate_late': float(hp_loss_rate_late),
+                'hp_recovery_count': hp_recovery_count,
+                'hp_stable_turns': hp_stable_turns
+            }
+        
+        # Compute momentum features for both players
+        p1_momentum = compute_momentum_features(p1_hp_by_turn)
+        p2_momentum = compute_momentum_features(p2_hp_by_turn)
+        
+        # Add P1 momentum features
+        features['p1_hp_momentum'] = p1_momentum['hp_momentum']
+        features['p1_hp_volatility'] = p1_momentum['hp_volatility']
+        features['p1_early_late_hp_diff'] = p1_momentum['early_late_hp_diff']
+        features['p1_hp_trend_acceleration'] = p1_momentum['hp_trend_acceleration']
+        features['p1_hp_loss_rate_early'] = p1_momentum['hp_loss_rate_early']
+        features['p1_hp_loss_rate_late'] = p1_momentum['hp_loss_rate_late']
+        features['p1_hp_recovery_count'] = p1_momentum['hp_recovery_count']
+        features['p1_hp_stable_turns'] = p1_momentum['hp_stable_turns']
+        
+        # Add P2 momentum features
+        features['p2_hp_momentum'] = p2_momentum['hp_momentum']
+        features['p2_hp_volatility'] = p2_momentum['hp_volatility']
+        features['p2_early_late_hp_diff'] = p2_momentum['early_late_hp_diff']
+        features['p2_hp_trend_acceleration'] = p2_momentum['hp_trend_acceleration']
+        features['p2_hp_loss_rate_early'] = p2_momentum['hp_loss_rate_early']
+        features['p2_hp_loss_rate_late'] = p2_momentum['hp_loss_rate_late']
+        features['p2_hp_recovery_count'] = p2_momentum['hp_recovery_count']
+        features['p2_hp_stable_turns'] = p2_momentum['hp_stable_turns']
+        
+        # Add differential momentum features (P1 vs P2)
+        features['hp_momentum_diff'] = p1_momentum['hp_momentum'] - p2_momentum['hp_momentum']
+        features['hp_volatility_diff'] = p1_momentum['hp_volatility'] - p2_momentum['hp_volatility']
+        features['hp_trend_acceleration_diff'] = p1_momentum['hp_trend_acceleration'] - p2_momentum['hp_trend_acceleration']
+        features['hp_loss_rate_early_diff'] = p1_momentum['hp_loss_rate_early'] - p2_momentum['hp_loss_rate_early']
+        features['hp_loss_rate_late_diff'] = p1_momentum['hp_loss_rate_late'] - p2_momentum['hp_loss_rate_late']
+        features['hp_recovery_count_diff'] = p1_momentum['hp_recovery_count'] - p2_momentum['hp_recovery_count']
+        
+        # Comeback indicator features (derived from momentum)
+        # Positive value = P1 has comeback momentum (losing early but recovering)
+        # Negative value = P1 is collapsing (winning early but losing momentum)
+        features['comeback_momentum_indicator'] = (
+            p1_momentum['hp_momentum'] * -1.0 if p1_momentum['early_late_hp_diff'] < 0 else p1_momentum['hp_momentum']
+        )
+        features['collapse_risk_indicator'] = (
+            -1.0 * p1_momentum['hp_momentum'] if p1_momentum['hp_momentum'] < 0 and p1_momentum['early_late_hp_diff'] > 0 else 0.0
+        )
+
+        # Enhance speed related features
+        def add_speed_interactions(df):
+            # Speed advantage when ahead
+            df['speed_when_ahead'] = df['team_speed_advantage'] * (df['base_hp_diff'] > 0)
+            
+            # Speed disadvantage when behind (comeback potential)
+            df['speed_when_behind'] = df['team_speed_advantage'] * (df['base_hp_diff'] < 0)
+            
+            return df
+        
+        features = add_speed_interactions(features)
+
+        # Add Defense Vulnerability Features
+        def add_defense_vulnerability(df):
+            # Defense relative to HP (glass cannon indicator)
+            df['hp_loss_rate_late_diff'] = (df['p1_base_def_sum'] / (df['p1_base_hp_sum'] + 1))
+          
+            return df
+        features = add_defense_vulnerability(features)
+
+        # Add stage-specific features
+        def add_stage_features(df):
+            # Separate stats by battle phase
+            df['early_damage_potential'] = df['p1_base_atk_sum'] * df['lead_speed_diff']
+            df['late_game_survivability'] = df['p1_base_def_sum'] * df['p1_base_hp_sum']
+            
+            return df
+        features = add_stage_features(features)
+
+        # ============================================
         # === BOOST/STAT STAGE FEATURES (NEW) ===
         # ============================================
         # Extract comprehensive boost stage features from collected boost data
