@@ -135,8 +135,8 @@ def main():
     parser.add_argument('--top-k', type=int, default=DEFAULT_TOP_K)
     parser.add_argument('--test-path', default=TEST_PATH)
     parser.add_argument('--output', default=None)
-    parser.add_argument('--threshold', type=float, default=None,
-                        help='Classification threshold for predictions (default: None, uses balanced 50/50)')
+    parser.add_argument('--threshold', type=float, default=0.5,
+                        help='Classification threshold for predictions (default: 0.5)')
     parser.add_argument('--balanced', action='store_true',
                         help='Force balanced predictions (2500 wins, 2500 losses) by ranking probabilities')
     # Add argument for selecting feature importance method
@@ -192,7 +192,7 @@ def main():
             raise
     
     # Determine predictions based on balanced flag or threshold
-    if args.balanced or args.threshold is None:
+    if args.balanced:
         # Balanced approach: rank by probability and take top 50%
         print('Using balanced approach: selecting top 2500 probabilities as wins...')
         n_wins = len(proba) // 2  # 2500 for 5000 test samples
@@ -209,7 +209,7 @@ def main():
         effective_threshold = args.threshold
 
     # Prepare filename
-    if args.balanced or args.threshold is None:
+    if args.balanced:
         submission_filename = args.output or f'submission_top{args.top_k}_{model_name}_balanced.csv'
     else:
         submission_filename = args.output or f'submission_top{args.top_k}_{model_name}_threshold{args.threshold:.2f}.csv'

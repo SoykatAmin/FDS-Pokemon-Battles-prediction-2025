@@ -7,3 +7,4 @@ lightgbm
 xgboost
 matplotlib
 catboost
+optuna
