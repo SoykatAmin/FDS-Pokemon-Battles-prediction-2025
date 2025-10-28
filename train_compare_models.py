@@ -751,6 +751,13 @@ print(f"\n✓ Best model: {best_name} (AUC: {best_auc:.4f})")
 best_model_path = os.path.join(MODEL_DIR, f'{best_name}_best.joblib')
 print(f"Saving best model to {best_model_path}...")
 joblib.dump(trained_models[best_name], best_model_path)
+
+# --- SAVE FEATURES FOR LATER ANALYSIS ---
+best_features_path = os.path.join(MODEL_DIR, f'{best_name}_best_features.joblib')
+print(f"Saving feature list for best model to {best_features_path}...")
+joblib.dump(features, best_features_path) # 'features' is the list of column names
+# --- END ADDITION ---
+
 print('✓ Best model saved successfully!')
 
 print('\nDone! You can now run make_submission_best.py to generate predictions.')
