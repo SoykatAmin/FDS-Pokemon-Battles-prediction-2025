@@ -14,6 +14,12 @@ from load_data import load_train_data
 from features import create_simple_features, add_interaction_features
 
 
+# Define to_numpy_func for unpickling models that use it in preprocessing
+def to_numpy_func(X):
+    """Convert pandas DataFrame to numpy array if needed."""
+    return X.values if hasattr(X, 'values') else X
+
+
 def load_feature_list(path):
     df = pd.read_csv(path)
     if 'feature' in df.columns:
@@ -32,6 +38,7 @@ def main():
     parser.add_argument('--output', default='reports/error_analysis', help='Output directory')
     parser.add_argument('--no-interactions', action='store_true', help='Skip adding interaction features')
     parser.add_argument('--max-samples', type=int, default=None, help='Limit number of samples for SHAP (optional)')
+    parser.add_argument('--top-k', type=int, default=0, help='Use only top K features from feature list (0 = use all)')
     args = parser.parse_args()
 
     outdir = Path(args.output)
@@ -52,6 +59,11 @@ def main():
     feature_list = load_feature_list(args.features)
     print(f'Loaded {len(feature_list)} features from {args.features}')
 
+    # Apply top-k selection if specified
+    if args.top_k > 0 and args.top_k < len(feature_list):
+        feature_list = feature_list[:args.top_k]
+        print(f'Using top {args.top_k} features')
+
     # Ensure all features exist in df
     available = [f for f in feature_list if f in df.columns]
     missing = [f for f in feature_list if f not in df.columns]
@@ -59,6 +71,7 @@ def main():
         print(f'Warning: {len(missing)} features missing from generated features. Examples: {missing[:10]}')
 
     features = available
+    print(f'Using {len(features)} features for analysis')
 
     X = df[features]
     y = df['player_won']
