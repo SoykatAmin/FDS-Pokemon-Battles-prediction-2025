@@ -279,6 +279,11 @@ class CaruanaEnsemble:
 # MODEL DEFINITIONS
 # ============================================
 
+# Use MultiLayerStacking implementation from separate module to avoid
+# heavy import-time behavior when importing this training module.
+from multilayer_stacking import MultiLayerStacking
+
+
 # Define models with TUNED hyperparameters from RandomizedSearchCV
 models = {
     'logreg': Pipeline([
@@ -427,6 +432,27 @@ voting_clf = VotingClassifier(estimators=voting_estimators, voting='soft', n_job
 models['voting'] = Pipeline([
     ('pre', preprocessor),
     ('vote', voting_clf)
+])
+
+
+# Multi-layer stacking model: 2 layers
+# Layer 1: diverse base learners
+# Layer 2: stronger learners that take Layer1 outputs as input
+layer1 = [
+    ('l1_logreg', LogisticRegression(random_state=42, solver='saga', max_iter=10000, penalty='l1', C=0.11242100350620862)),
+    ('l1_lgb', lgb.LGBMClassifier(n_estimators=400, learning_rate=0.04, min_child_samples=20, verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True, reg_alpha=2.5, reg_lambda=3.0, subsample=0.65, colsample_bytree=0.6, num_leaves=15, max_depth=7)),
+    ('l1_xgb', xgb.XGBClassifier(n_estimators=300, learning_rate=0.04, verbosity=0, random_state=42, n_jobs=4))
+]
+
+layer2 = [
+    ('l2_cat', CatBoostClassifier(iterations=300, learning_rate=0.04, depth=6, random_state=42, verbose=0, thread_count=4)),
+    ('l2_rf', RandomForestClassifier(n_estimators=400, random_state=42, n_jobs=-1))
+]
+
+multilayer = MultiLayerStacking(layers=[layer1, layer2], final_estimator=LogisticRegression(random_state=42, max_iter=10000))
+models['multilayer_stacking'] = Pipeline([
+    ('pre', preprocessor),
+    ('mls', multilayer)
 ])
 
 # Cross-validation
