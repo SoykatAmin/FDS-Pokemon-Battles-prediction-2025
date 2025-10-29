@@ -41,12 +41,15 @@ class FeatureAnalyzer:
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(exist_ok=True)
         
-    def load_and_prepare_data(self, top_k=None, n_features_expected=None):
+    def load_and_prepare_data(self, top_k=None, n_features_expected=None, feature_list=None):
         """Load data and create features
         
         Args:
             top_k: Number of top variance features to select (if None, use all)
             n_features_expected: Expected number of features (auto-detect from model if provided)
+            feature_list: Explicit list of feature names OR path to CSV file containing feature names.
+                         If provided, this takes precedence over top_k and n_features_expected.
+                         CSV should have a 'feature' column or feature names in first column.
         """
         print("Loading data and creating features...")
         train_data = load_train_data('dataset/train.jsonl')
@@ -63,8 +66,59 @@ class FeatureAnalyzer:
         feature_cols = [c for c in X_train_feat.columns if c not in ['battle_id', 'player_won']]
         total_features = len(feature_cols)
         
-        # If n_features_expected is provided, use it
-        if n_features_expected is not None:
+        # Priority 1: Use explicit feature list if provided
+        if feature_list is not None:
+            # Check if feature_list is a path to a CSV file
+            if isinstance(feature_list, str) and feature_list.endswith('.csv'):
+                print(f"Loading feature list from: {feature_list}")
+                feature_df = pd.read_csv(feature_list)
+                
+                # Try to find feature column (check common names)
+                feature_col = None
+                for col_name in ['feature', 'Feature', 'feature_name', 'features']:
+                    if col_name in feature_df.columns:
+                        feature_col = col_name
+                        break
+                
+                if feature_col is None:
+                    # Use first column if no standard name found
+                    feature_col = feature_df.columns[0]
+                    print(f"No 'feature' column found, using first column: '{feature_col}'")
+                
+                selected_features = feature_df[feature_col].tolist()
+            else:
+                # feature_list is already a list of feature names
+                selected_features = list(feature_list)
+            
+            # Validate that selected features exist in the dataset
+            available_features = set(feature_cols)
+            valid_features = [f for f in selected_features if f in available_features]
+            missing_features = [f for f in selected_features if f not in available_features]
+            
+            if missing_features:
+                print(f"Warning: {len(missing_features)} features from list not found in dataset")
+                if len(missing_features) <= 10:
+                    print(f"Missing features: {missing_features}")
+                else:
+                    print(f"First 10 missing: {missing_features[:10]}")
+            
+            print(f"Loaded {len(valid_features)} features from provided list (out of {len(selected_features)} requested)")
+            
+            # If top_k is also specified, select top-k by variance from the feature list
+            print(f"DEBUG: top_k={top_k}, len(valid_features)={len(valid_features)}, top_k is not None={top_k is not None}, top_k < len(valid_features)={top_k < len(valid_features) if top_k is not None else 'N/A'}")
+            if top_k is not None and top_k < len(valid_features):
+                print(f"Further selecting top {top_k} features by variance from the {len(valid_features)} loaded features")
+                variances = X_train_feat[valid_features].var()
+                valid_features = variances.nlargest(top_k).index.tolist()
+                print(f"Selected {len(valid_features)} features after variance filtering")
+            else:
+                print(f"Using all {len(valid_features)} features from the list (no variance filtering)")
+            
+            X_train_feat = X_train_feat[valid_features + ['battle_id', 'player_won']]
+            print(f"DataFrame shape after feature selection: {X_train_feat.shape}")
+        
+        # Priority 2: If n_features_expected is provided, use it
+        elif n_features_expected is not None:
             if n_features_expected == total_features:
                 print(f"Using all {total_features} features (matches model expectation)")
             elif n_features_expected < total_features:
@@ -74,12 +128,15 @@ class FeatureAnalyzer:
                 X_train_feat = X_train_feat[top_features + ['battle_id', 'player_won']]
             else:
                 print(f"Warning: Model expects {n_features_expected} features but only {total_features} available")
-        # Otherwise use top_k if specified
+        
+        # Priority 3: Use top_k if specified
         elif top_k is not None and top_k < total_features:
             print(f"Selecting top {top_k} features by variance")
             variances = X_train_feat[feature_cols].var()
             top_features = variances.nlargest(top_k).index.tolist()
             X_train_feat = X_train_feat[top_features + ['battle_id', 'player_won']]
+        
+        # Priority 4: Use all features
         else:
             print(f"Using all {total_features} features")
         
@@ -596,7 +653,9 @@ class FeatureAnalyzer:
 def main():
     parser = argparse.ArgumentParser(description='Feature Analysis')
     parser.add_argument('--top-k', type=int, default=None,
-                       help='Number of top features to use (default: all)')
+                       help='Number of top features to use. If used with --feature-list, selects top-k by variance from the loaded features.')
+    parser.add_argument('--feature-list', type=str, default=None,
+                       help='Path to CSV file with feature names OR comma-separated feature names. Can be combined with --top-k to further filter.')
     parser.add_argument('--model', type=str, default='models/lgb.joblib',
                        help='Model path for analysis')
     parser.add_argument('--skip-shap', action='store_true',
@@ -614,9 +673,21 @@ def main():
     
     analyzer = FeatureAnalyzer(output_dir='reports')
     
+    # Parse feature list if provided
+    feature_list = None
+    if args.feature_list:
+        if args.feature_list.endswith('.csv'):
+            # Path to CSV file
+            feature_list = args.feature_list
+            print(f"Will use feature list from: {feature_list}")
+        else:
+            # Comma-separated feature names
+            feature_list = [f.strip() for f in args.feature_list.split(',')]
+            print(f"Will use {len(feature_list)} features from command line")
+    
     # Detect expected features from model if provided
     n_features_expected = None
-    if args.model and Path(args.model).exists():
+    if args.model and Path(args.model).exists() and not feature_list:
         try:
             import joblib
             model = joblib.load(args.model)
@@ -636,7 +707,9 @@ def main():
             print(f"Could not detect model features: {e}")
     
     # Load data with correct number of features
-    if n_features_expected:
+    if feature_list:
+        analyzer.load_and_prepare_data(feature_list=feature_list, top_k=args.top_k)
+    elif n_features_expected:
         analyzer.load_and_prepare_data(n_features_expected=n_features_expected)
     else:
         analyzer.load_and_prepare_data(top_k=args.top_k)

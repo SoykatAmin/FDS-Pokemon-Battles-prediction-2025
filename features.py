@@ -1149,6 +1149,166 @@ def create_simple_features(data):
         features['collapse_risk_indicator'] = (
             -1.0 * p1_momentum['hp_momentum'] if p1_momentum['hp_momentum'] < 0 and p1_momentum['early_late_hp_diff'] > 0 else 0.0
         )
+        
+        # ============================================
+        # === COMEBACK-SPECIFIC FEATURES (NEW - PRIORITY 1) ===
+        # ============================================
+        # These features specifically target comeback battle prediction (strong comeback battles: 75.7% accuracy)
+        
+        def compute_comeback_features(hp_by_turn, name='p1'):
+            """
+            Compute comeback-specific features from HP trajectory.
+            Identifies momentum reversal points and comeback difficulty.
+            """
+            turns = sorted(hp_by_turn.keys())
+            if len(turns) < 10:
+                return {
+                    'momentum_reversal_turn': 0,
+                    'comeback_probability': 0.0,
+                    'endgame_momentum_score': 0.0,
+                    'mid_to_late_hp_recovery': 0.0,
+                    'comeback_difficulty': 0.0,
+                    'worst_hp_position': 0.0,
+                    'worst_hp_turn': 0,
+                    'recovery_from_worst': 0.0
+                }
+            
+            hp_values = np.array([hp_by_turn[t] for t in turns], dtype=float)
+            
+            # 1. MOMENTUM REVERSAL TURN
+            # Find the turn where HP trajectory changes from declining to improving
+            # Use derivative/slope of HP trajectory
+            hp_changes = np.diff(hp_values)
+            
+            momentum_reversal_turn = 0
+            max_reversal_strength = 0.0
+            
+            # Look for sign changes in HP changes (from negative to positive)
+            for i in range(1, len(hp_changes)):
+                if hp_changes[i-1] < 0 and hp_changes[i] > 0:
+                    # Found a reversal point (was losing HP, now gaining)
+                    reversal_strength = abs(hp_changes[i] - hp_changes[i-1])
+                    if reversal_strength > max_reversal_strength:
+                        max_reversal_strength = reversal_strength
+                        momentum_reversal_turn = turns[i]
+            
+            # 2. COMEBACK PROBABILITY
+            # Based on mid-game HP deficit and late-game recovery
+            # Uses hp_momentum (already computed) and hp_diff at mid-game
+            mid_point = len(turns) // 2
+            mid_turn = turns[mid_point] if mid_point < len(turns) else turns[-1]
+            hp_mid = hp_values[mid_point] if mid_point < len(hp_values) else hp_values[-1]
+            hp_final = hp_values[-1]
+            hp_early = hp_values[0]
+            
+            # Comeback probability is high when:
+            # - Mid-game HP is low (was losing)
+            # - Final HP is higher than mid-game (recovered)
+            # - HP momentum is positive (trending upward)
+            hp_momentum = hp_final - hp_mid
+            comeback_probability = 0.0
+            
+            if hp_mid < 50.0:  # Was behind at mid-game
+                recovery_amount = hp_final - hp_mid
+                if recovery_amount > 0:
+                    # Normalize: stronger comeback if recovered from deeper deficit
+                    comeback_probability = (recovery_amount / (100.0 - hp_mid + 1.0)) * 100.0
+                    # Cap at 100
+                    comeback_probability = min(100.0, comeback_probability)
+            
+            # 3. ENDGAME MOMENTUM SCORE
+            # Late-game HP trajectory slope (turns 20-30)
+            # Positive = recovering/winning, Negative = collapsing
+            endgame_start_idx = next((i for i, t in enumerate(turns) if t >= 20), len(turns) - 10)
+            endgame_turns = turns[endgame_start_idx:]
+            endgame_hp = hp_values[endgame_start_idx:]
+            
+            endgame_momentum_score = 0.0
+            if len(endgame_turns) >= 2:
+                # Linear regression slope for endgame HP
+                endgame_momentum_score = float(np.polyfit(endgame_turns, endgame_hp, 1)[0])
+            
+            # 4. MID TO LATE HP RECOVERY
+            # HP gain from mid-game (turn 15) to end-game (turn 30)
+            mid_to_late_hp_recovery = hp_final - hp_mid
+            
+            # 5. COMEBACK DIFFICULTY
+            # Absolute HP deficit at mid-game
+            # Higher values = harder comeback (was further behind)
+            comeback_difficulty = abs(50.0 - hp_mid) if hp_mid < 50.0 else 0.0
+            
+            # 6. WORST HP POSITION (additional)
+            # Track the lowest HP reached during battle (closest to losing)
+            worst_hp_position = float(np.min(hp_values))
+            worst_hp_turn = turns[np.argmin(hp_values)]
+            
+            # 7. RECOVERY FROM WORST
+            # HP gained from worst position to final position
+            recovery_from_worst = hp_final - worst_hp_position
+            
+            return {
+                'momentum_reversal_turn': int(momentum_reversal_turn),
+                'comeback_probability': float(comeback_probability),
+                'endgame_momentum_score': float(endgame_momentum_score),
+                'mid_to_late_hp_recovery': float(mid_to_late_hp_recovery),
+                'comeback_difficulty': float(comeback_difficulty),
+                'worst_hp_position': float(worst_hp_position),
+                'worst_hp_turn': int(worst_hp_turn),
+                'recovery_from_worst': float(recovery_from_worst)
+            }
+        
+        # Compute comeback features for both players
+        p1_comeback = compute_comeback_features(p1_hp_by_turn, 'p1')
+        p2_comeback = compute_comeback_features(p2_hp_by_turn, 'p2')
+
+        # Add P2 comeback features
+        features['p2_momentum_reversal_turn'] = p2_comeback['momentum_reversal_turn']
+        features['p2_comeback_probability'] = p2_comeback['comeback_probability']
+        features['p2_endgame_momentum_score'] = p2_comeback['endgame_momentum_score']
+        features['p2_mid_to_late_hp_recovery'] = p2_comeback['mid_to_late_hp_recovery']
+
+        # Add P1 comeback features
+        features['p1_momentum_reversal_turn'] = p1_comeback['momentum_reversal_turn']
+        features['p1_comeback_probability'] = p1_comeback['comeback_probability']
+        features['p1_endgame_momentum_score'] = p1_comeback['endgame_momentum_score']
+        features['p1_mid_to_late_hp_recovery'] = p1_comeback['mid_to_late_hp_recovery']
+        features['p1_comeback_difficulty'] = p1_comeback['comeback_difficulty']
+        features['p1_worst_hp_position'] = p1_comeback['worst_hp_position']
+        features['p1_worst_hp_turn'] = p1_comeback['worst_hp_turn']
+        features['p1_recovery_from_worst'] = p1_comeback['recovery_from_worst']
+        
+        # Add P2 comeback features
+        features['p2_momentum_reversal_turn'] = p2_comeback['momentum_reversal_turn']
+        features['p2_comeback_probability'] = p2_comeback['comeback_probability']
+        features['p2_endgame_momentum_score'] = p2_comeback['endgame_momentum_score']
+        features['p2_mid_to_late_hp_recovery'] = p2_comeback['mid_to_late_hp_recovery']
+        features['p2_comeback_difficulty'] = p2_comeback['comeback_difficulty']
+        features['p2_worst_hp_position'] = p2_comeback['worst_hp_position']
+        features['p2_worst_hp_turn'] = p2_comeback['worst_hp_turn']
+        features['p2_recovery_from_worst'] = p2_comeback['recovery_from_worst']
+        
+        # Add differential comeback features (P1 vs P2)
+        features['comeback_probability_diff'] = p1_comeback['comeback_probability'] - p2_comeback['comeback_probability']
+        features['endgame_momentum_diff'] = p1_comeback['endgame_momentum_score'] - p2_comeback['endgame_momentum_score']
+        features['mid_to_late_recovery_diff'] = p1_comeback['mid_to_late_hp_recovery'] - p2_comeback['mid_to_late_hp_recovery']
+        features['comeback_difficulty_diff'] = p1_comeback['comeback_difficulty'] - p2_comeback['comeback_difficulty']
+        features['recovery_from_worst_diff'] = p1_comeback['recovery_from_worst'] - p2_comeback['recovery_from_worst']
+        
+        # Interaction features for comeback prediction
+        # High comeback probability + positive endgame momentum = strong comeback victory
+        features['p1_comeback_strength'] = p1_comeback['comeback_probability'] * p1_comeback['endgame_momentum_score']
+        features['p2_comeback_strength'] = p2_comeback['comeback_probability'] * p2_comeback['endgame_momentum_score']
+        
+        # Comeback vs Dominance indicator
+        # Positive = P1 made comeback, Negative = P1 dominated (no comeback needed)
+        features['p1_comeback_vs_dominance'] = (
+            p1_comeback['comeback_probability'] if p1_comeback['comeback_difficulty'] > 0 
+            else -1.0 * abs(p1_comeback['endgame_momentum_score'])
+        )
+        
+        # ============================================
+        # === END COMEBACK-SPECIFIC FEATURES ===
+        # ============================================
 
         # Enhance speed related features
         def add_speed_interactions(df):
