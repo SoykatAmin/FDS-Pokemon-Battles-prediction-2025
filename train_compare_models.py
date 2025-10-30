@@ -56,7 +56,7 @@ parser = argparse.ArgumentParser(description='Train and compare models. Use --to
 parser.add_argument('--top-k', type=int, default=0, help='Number of top features to use (0 = all)')
 parser.add_argument('--no-interactions', action='store_true', help='Disable interaction features')
 # Add argument for selecting feature importance method
-parser.add_argument('--feature-importance-method', type=str, default='feature_importances.csv',
+parser.add_argument('--feature-list', type=str, default='feature_importances.csv',
                     help='Feature importance file to use (e.g., feature_importances.csv, feature_importances_permutation.csv, feature_importances_rf.csv, feature_importances_rfe.csv)')
 args = parser.parse_args()
 
@@ -73,7 +73,7 @@ else:
 # all available features in dataframe
 all_features = [c for c in train_df.columns if c not in ['battle_id', 'player_won']]
 # Update feature importance file path
-FEATURE_IMPORTANCE_CSV = os.path.join('reports', args.feature_importance_method)
+FEATURE_IMPORTANCE_CSV = os.path.join('reports', args.feature_list)
 TOP_K_FEATURES = args.top_k if args.top_k and args.top_k > 0 else None
 features = None
 

@@ -1261,11 +1261,6 @@ def create_simple_features(data):
         p1_comeback = compute_comeback_features(p1_hp_by_turn, 'p1')
         p2_comeback = compute_comeback_features(p2_hp_by_turn, 'p2')
 
-        # Add P2 comeback features
-        features['p2_momentum_reversal_turn'] = p2_comeback['momentum_reversal_turn']
-        features['p2_comeback_probability'] = p2_comeback['comeback_probability']
-        features['p2_endgame_momentum_score'] = p2_comeback['endgame_momentum_score']
-        features['p2_mid_to_late_hp_recovery'] = p2_comeback['mid_to_late_hp_recovery']
 
         # Add P1 comeback features
         features['p1_momentum_reversal_turn'] = p1_comeback['momentum_reversal_turn']

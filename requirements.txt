@@ -8,3 +8,4 @@ xgboost
 matplotlib
 catboost
 optuna
+streamlit
