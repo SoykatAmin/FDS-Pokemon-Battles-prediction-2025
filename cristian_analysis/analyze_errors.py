@@ -20,7 +20,7 @@ TRAIN_PATH = os.path.join('dataset', 'train.jsonl')
 MODEL_DIR = 'models'
 
 # Set this to the name of the model you want to analyze
-BEST_MODEL_NAME = 'stacking_best.joblib' 
+BEST_MODEL_NAME = 'logreg.joblib' 
 
 # --- [NEW] ---
 # Define where to save the sorted error JSONL file
@@ -28,7 +28,7 @@ ERROR_JSONL_PATH = os.path.join('reports', 'sorted_errors.jsonl')
 # ---
 
 MODEL_PATH = os.path.join(MODEL_DIR, BEST_MODEL_NAME)
-BEST_FEATURES_PATH = os.path.join(MODEL_DIR, f'{BEST_MODEL_NAME.replace(".joblib", "")}_features.joblib')
+BEST_FEATURES_PATH = os.path.join(MODEL_DIR, 'stacking_best_features.joblib')
 os.makedirs('reports', exist_ok=True) # Ensure 'reports' directory exists
 
 # --- 0. Load Model and Feature List ---
