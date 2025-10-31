@@ -184,7 +184,7 @@ if __name__ == "__main__":
             title="All Battle Classes",
             order=all_class_order,
             palette="Spectral",
-            ylim_range=(40, 60) # Zoom in
+            ylim_range=(30, 70) # Zoom in
         )
 
         # --- [NEW] Filter the data for Plots 2 and 3 ---

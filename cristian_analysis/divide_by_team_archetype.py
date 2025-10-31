@@ -37,6 +37,7 @@ Grass (e.g., Exeggutor): This is the best example. Exeggutor is the only top-tie
 Fire: This type is almost never used in competitive Gen 1. It's too rare to be a meaningful signal and would just be noise.
 '''
 
+FILE_PATH = "dataset/train.jsonl"
 
 # Gen 1 types, excluding 'notype'
 GEN1_TYPES = [
@@ -194,7 +195,6 @@ def analyze_cluster_centers(scaler, kmeans, feature_names, n_clusters):
                 print(f"  {name}: {value:.0f}")
 
 if __name__ == "__main__":
-    FILE_PATH = "dataset/train.jsonl"
     
     # Use new function to get a full DataFrame
     battle_df, feature_names_all = load_and_featurize_battles(FILE_PATH)
