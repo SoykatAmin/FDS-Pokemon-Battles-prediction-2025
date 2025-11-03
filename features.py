@@ -2727,6 +2727,23 @@ def create_simple_features(data):
         features['p1_has_big3_core'] = int(has_tauros and has_snorlax and (has_chansey or has_exeggutor))
         features['p1_has_psychic_core'] = int(has_alakazam and has_starmie and has_exeggutor)
         
+        # Count psychic-type Pokemon (proxy for standard/offensive teams)
+        psychic_pokemon = ['alakazam', 'exeggutor', 'starmie', 'jynx', 'abra', 'kadabra', 'drowzee', 'hypno', 'slowpoke', 'slowbro', 'mewtwo', 'mew']
+        p1_psychic_count = sum(1 for p in psychic_pokemon if p in p1_pokemon_names)
+        features['p1_psychic_type_count'] = p1_psychic_count
+        
+        # Standard team pattern: teams with 2+ psychic types (Big 3 special attacker core)
+        p1_is_standard_team = p1_psychic_count >= 2
+        
+        # Problematic P2 leads vs standard teams (higher misprediction rates)
+        problematic_leads = ['alakazam', 'jynx', 'starmie']
+        features['psychic_p2_vs_standard_p1'] = int(p2_lead_name in problematic_leads and p1_is_standard_team)
+        
+        # Individual features for each problematic lead
+        features['alakazam_p2_vs_standard_p1'] = int(p2_lead_name == 'alakazam' and p1_is_standard_team)
+        features['jynx_p2_vs_standard_p1'] = int(p2_lead_name == 'jynx' and p1_is_standard_team)
+        features['starmie_p2_vs_standard_p1'] = int(p2_lead_name == 'starmie' and p1_is_standard_team)
+        
         # 6. Speed control
         fast_pokemon = ['alakazam', 'starmie', 'jolteon', 'tauros', 'jynx', 'persian']
         fast_count = sum(1 for p in fast_pokemon if p in p1_pokemon_names)

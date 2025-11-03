@@ -58,6 +58,8 @@ parser.add_argument('--no-interactions', action='store_true', help='Disable inte
 # Add argument for selecting feature importance method
 parser.add_argument('--feature-list', type=str, default='feature_importances.csv',
                     help='Feature importance file to use (e.g., feature_importances.csv, feature_importances_permutation.csv, feature_importances_rf.csv, feature_importances_rfe.csv)')
+parser.add_argument('--model', type=str, default=None,
+                    help='(Optional) Name of a single model to evaluate and train (e.g., logreg, lgb, xgb, catboost, rf, extratrees, linearsvc, svm_rbf, knn)')
 args = parser.parse_args()
 
 # Feature extraction
@@ -364,14 +366,14 @@ models['extratrees'] = Pipeline([
                                   min_samples_leaf=6, min_samples_split=5,
                                   random_state=42, n_jobs=-1))
 ])
-models['svm_rbf'] = Pipeline([
-    ('pre', preprocessor),
-    ('clf', SVC(kernel='rbf', probability=True, C=1.0, gamma='scale', random_state=42))
-])
-models['knn'] = Pipeline([
-    ('pre', preprocessor),
-    ('clf', KNeighborsClassifier(n_neighbors=50, weights='distance', p=2, leaf_size=33, algorithm='auto', n_jobs=-1))
-])
+# models['svm_rbf'] = Pipeline([
+#     ('pre', preprocessor),
+#     ('clf', SVC(kernel='rbf', probability=True, C=1.0, gamma='scale', random_state=42))
+# ])
+# models['knn'] = Pipeline([
+#     ('pre', preprocessor),
+#     ('clf', KNeighborsClassifier(n_neighbors=50, weights='distance', p=2, leaf_size=33, algorithm='auto', n_jobs=-1))
+# ])
 
 
 # Stacking ensemble - Using TUNED base learners + NEW MODELS for diversity
@@ -391,10 +393,6 @@ stack_estimators = [
                                        max_depth=3, max_features='sqrt', min_impurity_decrease=0.005,
                                        min_samples_leaf=2, min_samples_split=22,
                                        subsample=0.7238915822865458, random_state=42)),
-    ('linearsvc', CalibratedClassifierCV(
-        LinearSVC(C=3.746401188473625, class_weight='balanced', loss='hinge',
-                  max_iter=50000, penalty='l2', random_state=42, dual=True),  # Increased max_iter to avoid convergence warnings
-        cv=3, method='sigmoid')),
     ('xgb', xgb.XGBClassifier(n_estimators=341, learning_rate=0.0324, eval_metric='logloss',
                               verbosity=0, random_state=42, n_jobs=1,
                               reg_alpha=1.67, reg_lambda=2.89, subsample=0.733, colsample_bytree=0.666,
@@ -446,10 +444,10 @@ voting_estimators = [
 
 voting_clf = VotingClassifier(estimators=voting_estimators, voting='soft', n_jobs=1)  # Use n_jobs=1 to avoid GPU conflicts
 # Wrap voting in pipeline so preprocessing is done once before voting
-models['voting'] = Pipeline([
-    ('pre', preprocessor),
-    ('vote', voting_clf)
-])
+# models['voting'] = Pipeline([
+#     ('pre', preprocessor),
+#     ('vote', voting_clf)
+# ])
 
 
 # Multi-layer stacking model: 2 layers
@@ -467,17 +465,27 @@ layer2 = [
 ]
 
 multilayer = MultiLayerStacking(layers=[layer1, layer2], final_estimator=LogisticRegression(random_state=42, solver='saga', max_iter=10000, penalty='elasticnet', C=0.0372, l1_ratio=0.321))
-models['multilayer_stacking'] = Pipeline([
-    ('pre', preprocessor),
-    ('mls', multilayer)
-])
+# models['multilayer_stacking'] = Pipeline([
+#     ('pre', preprocessor),
+#     ('mls', multilayer)
+# ])
 
 # Cross-validation
-cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+cv = StratifiedKFold(n_splits=50, shuffle=True, random_state=42)
 scoring = ['accuracy', 'precision', 'recall', 'f1', 'roc_auc']
 results = []
 
-print('\nEvaluating models with 5-fold cross-validation...\n')
+print('\nEvaluating models with 10-fold cross-validation...\n')
+
+# If user requested a single model, filter the models dict
+if args.model:
+    requested = args.model.strip().lower()
+    if requested not in models:
+        print(f"Error: requested model '{requested}' not found. Available models: {list(models.keys())}")
+        raise SystemExit(1)
+    # Keep only the requested model
+    models = {requested: models[requested]}
+    print(f"Evaluating single model: {requested}")
 
 # Run CV manually to show progress bars per model and per fold
 per_fold_metrics = []
