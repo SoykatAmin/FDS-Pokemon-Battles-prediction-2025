@@ -6,8 +6,13 @@ import seaborn as sns
 import sys
 from tqdm import tqdm
 
-# --- [NEW] ---
-# Point this to your new file of mispredicted battles
+# --- Configuration ---
+# [NEW] Path to the full dataset (for denominators)
+# !!! Make sure this points to your full 'train.jsonl' file !!!
+TRAIN_FILE = "dataset/train.jsonl" 
+
+# Path to the file of mispredicted battles (for numerators)
+# !!! Make sure this points to your 'sorted_errors.jsonl' file !!!
 ERROR_FILE_PATH = "reports/sorted_errors.jsonl" 
 # ---
 
@@ -80,12 +85,12 @@ def classify_battle_dynamics(battle):
 # ---
 
 # --- [MODIFIED] Main Analysis Function ---
-def analyze_battles(filepath):
+def classify_battles_from_file(filepath):
     """
-    Loads all *error* battles and classifies them.
-    'p1_won' column is no longer needed.
+    Loads all battles from a given file and classifies them.
+    Returns a DataFrame with one column: 'battle_class'
     """
-    print(f"Loading error battles from '{filepath}'...")
+    print(f"Loading battles from '{filepath}'...")
     
     battle_results = []
     
@@ -93,7 +98,7 @@ def analyze_battles(filepath):
         with open(filepath, 'r') as f:
             lines = f.readlines()
         
-        for line in tqdm(lines, desc="Classifying error battles"):
+        for line in tqdm(lines, desc=f"Classifying {os.path.basename(filepath)}"):
             try:
                 battle = json.loads(line)
                 
@@ -102,7 +107,6 @@ def analyze_battles(filepath):
                 
                 battle_results.append({
                     'battle_class': battle_class
-                    # No 'p1_won' needed
                 })
             except Exception as e:
                 pass
@@ -111,56 +115,108 @@ def analyze_battles(filepath):
 
     except FileNotFoundError:
         print(f"Error: The file '{filepath}' was not found.")
+        print("Please check the TRAIN_FILE and ERROR_FILE_PATH constants at the top of the script.")
         return None
 # --- [END MODIFIED] ---
 
 # --- [MODIFIED] Plotting Function ---
-def plot_analysis(df, title, order, palette):
+def plot_analysis(df_ratios, title, order, palette):
     """
     Helper function to create the plots.
-    NOW PLOTS COUNTS INSTEAD OF WIN RATES.
+    NOW PLOTS MISPREDICTION RATE (%) INSTEAD OF COUNTS.
     """
     
-    # 1. Show the counts
-    class_counts = df['battle_class'].value_counts()
-    print("Total Mispredicted Battles per Class:")
-    print(class_counts.to_string())
+    # 1. Print the full data table for this plot
+    print(f"\nMisprediction Rate Data for: {title}")
+    # Reindex, fill NaNs for printing, and format
+    print_df = df_ratios.reindex(order).fillna(0)
+    print(print_df.to_string(
+        float_format="%.2f", 
+        formatters={'Error_Count': '{:,.0f}'.format, 'Total_Count': '{:,.0f}'.format}
+    ))
     
-    # 2. Re-order the counts for a logical plot
-    class_counts = class_counts.reindex(order).dropna()
+    # 2. Prepare data for plotting (Error_Rate)
+    data_to_plot = df_ratios['Error_Rate'].reindex(order).dropna()
 
     # 3. Plot the bar chart
     plt.figure(figsize=(12, 7))
     ax = sns.barplot(
-        x=class_counts.index, 
-        y=class_counts.values, 
+        x=data_to_plot.index, 
+        y=data_to_plot.values, 
         palette=palette,
         order=order
     )
     
-    plt.title(f'Total Mispredictions by {title}')
-    plt.ylabel('Number of Mispredicted Matches')
+    plt.title(f'Misprediction Rate by {title}')
+    plt.ylabel('Misprediction Rate (%)')
     plt.xlabel('Battle Class')
     
-    # Add count labels on top of bars
-    for p in ax.patches:
-        ax.annotate(
-            f'n = {int(p.get_height())}', 
-            (p.get_x() + p.get_width() / 2., p.get_height()), 
-            ha='center', va='center', 
-            xytext=(0, 9), 
-            textcoords='offset points'
-        )
+    # 4. Add new, detailed annotations
+    for i, p in enumerate(ax.patches):
+        height = p.get_height()
+        class_name = ax.get_xticklabels()[i].get_text()
+        
+        if class_name in df_ratios.index:
+            error_n = df_ratios.loc[class_name, 'Error_Count']
+            total_n = df_ratios.loc[class_name, 'Total_Count']
+            annotation_text = f'{height:.1f}%\n(n={error_n:,.0f} / {total_n:,.0f})'
+            
+            ax.annotate(
+                annotation_text, 
+                (p.get_x() + p.get_width() / 2., p.get_height()), 
+                ha='center', va='center', 
+                xytext=(0, 12), 
+                textcoords='offset points'
+            )
     
     plt.tight_layout()
+    # [CORRECTED] Reverted to plt.show() as requested
     plt.show()
 # --- [END MODIFIED] ---
 
 if __name__ == "__main__":
     
-    df_all = analyze_battles(ERROR_FILE_PATH)
+    # --- [NEW] STEP 1: Get Total Counts from ALL battles ---
+    df_all_battles = classify_battles_from_file(TRAIN_FILE)
+    if df_all_battles is None:
+        sys.exit()
+        
+    # Get the denominator: total counts of each class
+    total_counts = df_all_battles['battle_class'].value_counts().rename("Total_Count")
+
+    # --- [NEW] STEP 2: Get Error Counts from mispredicted battles ---
+    df_error_battles = classify_battles_from_file(ERROR_FILE_PATH)
+    if df_error_battles is None:
+        sys.exit()
+        
+    # Get the numerator: error counts of each class
+    error_counts = df_error_battles['battle_class'].value_counts().rename("Error_Count")
+
+    # --- [NEW] STEP 3: Combine and Calculate Ratios ---
+    print("\n" + "="*50)
+    print(" COMBINING TOTALS AND ERRORS")
+    print("="*50)
     
-    if df_all is not None:
+    df_ratios = pd.DataFrame([total_counts, error_counts]).T
+    
+    df_ratios['Error_Count'] = df_ratios['Error_Count'].fillna(0).astype(int)
+    df_ratios['Total_Count'] = df_ratios['Total_Count'].fillna(0).astype(int)
+    
+    df_ratios['Error_Rate'] = (df_ratios['Error_Count'] / df_ratios['Total_Count'].replace(0, pd.NA)) * 100
+    
+    df_ratios = df_ratios.sort_values(by="Error_Rate", ascending=False)
+    
+    print("Combined Ratio Analysis (All Classes):")
+    print(df_ratios.to_string(
+        float_format="%.2f", 
+        formatters={'Error_Count': '{:,.0f}'.format, 'Total_Count': '{:,.0f}'.format}
+    ))
+
+    # --- [MODIFIED] PLOTTING SECTION ---
+    
+    df_all_ratios = df_ratios
+    
+    if df_all_ratios is not None:
         
         # --- PLOT 1: THE "WHOLE" PLOT ---
         print("\n" + "="*50)
@@ -173,7 +229,7 @@ if __name__ == "__main__":
         ]
         
         plot_analysis(
-            df=df_all,
+            df_ratios=df_all_ratios,
             title="All Battle Classes",
             order=all_class_order,
             palette="Spectral"
@@ -181,8 +237,9 @@ if __name__ == "__main__":
 
         # --- Filter the data for Plots 2 and 3 ---
         sacrifice_classes = ["P1_Only_Exploded", "P2_Only_Exploded", "Both_Exploded"]
-        df_explosion = df_all[df_all['battle_class'].isin(sacrifice_classes)].copy()
-        df_dynamic = df_all[~df_all['battle_class'].isin(sacrifice_classes)].copy()
+        
+        df_explosion_ratios = df_all_ratios[df_all_ratios.index.isin(sacrifice_classes)].copy()
+        df_dynamic_ratios = df_all_ratios[~df_all_ratios.index.isin(sacrifice_classes)].copy()
 
 
         # --- PLOT 2: "NO SACRIFICE" BATTLES ---
@@ -193,7 +250,7 @@ if __name__ == "__main__":
         dynamic_order = ["Standard Game", "Status Game", "Setup Game", "Mixed Game"]
         
         plot_analysis(
-            df=df_dynamic,
+            df_ratios=df_dynamic_ratios,
             title="'No Sacrifice' Dominant Strategy",
             order=dynamic_order,
             palette="Blues_d"
@@ -207,8 +264,11 @@ if __name__ == "__main__":
         explosion_order = ["P1_Only_Exploded", "P2_Only_Exploded", "Both_Exploded"]
         
         plot_analysis(
-            df=df_explosion,
+            df_ratios=df_explosion_ratios,
             title="'Sacrifice' Battle Class",
             order=explosion_order,
             palette="Oranges_d"
         )
+
+    # [CORRECTED] Removed the PNG print statement
+    print("\nAnalysis complete.")
