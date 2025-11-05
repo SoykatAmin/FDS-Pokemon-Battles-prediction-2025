@@ -16,3 +16,4 @@ dataset/
 tuning/
 submission*.csv
 catboost_info/
+/cristian_analysis/csv_folds_errors
