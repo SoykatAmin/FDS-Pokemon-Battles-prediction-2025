@@ -18,7 +18,7 @@ from load_data import load_test_data
 from features import create_simple_features, add_interaction_features
 
 FEATURES_CSV = os.path.join('reports', 'feature_importances.csv')
-DEFAULT_TOP_K = 300
+DEFAULT_TOP_K = 700
 MODEL_DIR = 'models'
 TEST_PATH = os.path.join('dataset', 'test.jsonl')
 

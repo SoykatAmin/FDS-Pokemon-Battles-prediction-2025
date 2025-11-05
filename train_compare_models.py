@@ -305,13 +305,6 @@ models = {
         # TUNED: Best CV ROC-AUC: 0.8999, params from logreg_search_results.csv trial 27
         ('clf', LogisticRegression(random_state=42, solver='saga', max_iter=10000, n_jobs=-1, penalty='elasticnet', C=0.0372, l1_ratio=0.321))
     ]),
-    'rf': Pipeline([
-        ('pre', preprocessor),
-        # TUNED: Best CV score: 0.8834 from rf_search_results.csv trial 4
-        ('clf', RandomForestClassifier(n_estimators=361, random_state=42, n_jobs=-1,
-                                       max_depth=None, min_samples_split=18, min_samples_leaf=2,
-                                       min_impurity_decrease=0.0011, max_features='sqrt'))
-    ]),
     'lgb': Pipeline([
         ('pre', preprocessor),
         # TUNED: Best CV score: 0.8899, params from lgb_search_results.csv trial 22
@@ -359,13 +352,13 @@ models['linearsvc'] = Pipeline([
 ])
 
 # ExtraTrees - TUNED parameters (Best CV score: 0.8192)
-models['extratrees'] = Pipeline([
-    ('pre', preprocessor),
-    ('clf', ExtraTreesClassifier(n_estimators=422, bootstrap=False, criterion='entropy',
-                                  max_depth=15, max_features=0.7, min_impurity_decrease=8.83839297253796e-05,
-                                  min_samples_leaf=6, min_samples_split=5,
-                                  random_state=42, n_jobs=-1))
-])
+# models['extratrees'] = Pipeline([
+#     ('pre', preprocessor),
+#     ('clf', ExtraTreesClassifier(n_estimators=422, bootstrap=False, criterion='entropy',
+#                                   max_depth=15, max_features=0.7, min_impurity_decrease=8.83839297253796e-05,
+#                                   min_samples_leaf=6, min_samples_split=5,
+#                                   random_state=42, n_jobs=-1))
+# ])
 # models['svm_rbf'] = Pipeline([
 #     ('pre', preprocessor),
 #     ('clf', SVC(kernel='rbf', probability=True, C=1.0, gamma='scale', random_state=42))
@@ -404,7 +397,7 @@ stack_clf = StackingClassifier(
     estimators=stack_estimators,
     final_estimator=LogisticRegression(random_state=42, solver='saga', max_iter=10000, penalty='elasticnet', C=0.0372, l1_ratio=0.321),
     cv=3,
-    n_jobs=1,  # Use n_jobs=1 to avoid GPU conflicts with parallel processing
+    n_jobs=1,  # keep single-job to avoid GPU/parallel conflicts
     passthrough=False
 )
 # Wrap stacking in pipeline so preprocessing is done once before stacking
@@ -444,10 +437,10 @@ voting_estimators = [
 
 voting_clf = VotingClassifier(estimators=voting_estimators, voting='soft', n_jobs=1)  # Use n_jobs=1 to avoid GPU conflicts
 # Wrap voting in pipeline so preprocessing is done once before voting
-# models['voting'] = Pipeline([
-#     ('pre', preprocessor),
-#     ('vote', voting_clf)
-# ])
+models['voting'] = Pipeline([
+    ('pre', preprocessor),
+    ('vote', voting_clf)
+])
 
 
 # Multi-layer stacking model: 2 layers
@@ -471,7 +464,7 @@ multilayer = MultiLayerStacking(layers=[layer1, layer2], final_estimator=Logisti
 # ])
 
 # Cross-validation
-cv = StratifiedKFold(n_splits=50, shuffle=True, random_state=42)
+cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
 scoring = ['accuracy', 'precision', 'recall', 'f1', 'roc_auc']
 results = []
 

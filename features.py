@@ -238,6 +238,47 @@ def create_simple_features(data):
         
         p1_team_defensive_synergy = calculate_defensive_synergy(p1_team)
         features['p1_team_defensive_synergy_score'] = p1_team_defensive_synergy
+
+        # === NEW: Specific P1 Team Composition Features ===
+        # Create boolean features for specific team compositions (order-insensitive)
+        # Teams provided by user (normalized to lowercase)
+        specific_teams = [
+            ['alakazam', 'chansey', 'exeggutor', 'rhydon', 'snorlax', 'starmie'],
+            ['alakazam', 'exeggutor', 'gengar', 'jolteon', 'rhydon', 'tauros'],
+            ['alakazam', 'articuno', 'cloyster', 'exeggutor', 'golem', 'tauros'],
+            ['chansey', 'cloyster', 'exeggutor', 'jynx', 'snorlax', 'tauros'],
+            ['chansey', 'gengar', 'snorlax', 'starmie', 'tauros', 'zapdos'],
+            ['chansey', 'exeggutor', 'golem', 'jynx', 'snorlax', 'tauros'],
+            ['alakazam', 'chansey', 'exeggutor', 'golem', 'snorlax', 'tauros'],
+            ['alakazam', 'chansey', 'gengar', 'snorlax', 'starmie', 'tauros'],
+            # Additional low-performing teams to include
+            ['alakazam', 'chansey', 'rhydon', 'snorlax', 'starmie', 'tauros'],
+            ['chansey', 'jolteon', 'jynx', 'snorlax', 'starmie', 'tauros'],
+            ['chansey', 'exeggutor', 'golem', 'lapras', 'starmie', 'tauros'],
+            ['chansey', 'exeggutor', 'golem', 'snorlax', 'starmie', 'tauros'],
+            ['chansey', 'exeggutor', 'jynx', 'slowbro', 'snorlax', 'tauros'],
+            ['alakazam', 'chansey', 'exeggutor', 'slowbro', 'snorlax', 'tauros']
+        ]
+
+        # Build a normalized set of P1 team member names (lowercase, ignore empty names)
+        p1_names_set = set()
+        if p1_team:
+            for p in p1_team:
+                name = p.get('name') if isinstance(p, dict) else p
+                if name:
+                    p1_names_set.add(str(name).lower())
+
+        # Attach boolean features for each specified team (1 if exact set match, else 0)
+        for team in specific_teams:
+            # create a stable feature name (join sorted names)
+            slug = "_".join(sorted(team))
+            feat_name = f"p1_team_is_{slug}"
+            # Compare as sets to ignore order
+            try:
+                match = int(set(team) == p1_names_set)
+            except Exception:
+                match = 0
+            features[feat_name] = match
         
         # === NEW: Core Speed Tiers ===
         # Calculate speed advantages for P1's team
@@ -353,7 +394,7 @@ def create_simple_features(data):
         p2_boost_by_turn = {}
 
         # Status counters per known status
-        known_statuses = ['par', 'brn', 'psn', 'tox', 'frz', 'slp', 'nostatus']
+        known_statuses = ['par', 'brn', 'psn', 'tox', 'frz', 'slp', 'confusion', 'nostatus']
         for s in known_statuses:
             features[f'p1_status_{s}'] = 0
             features[f'p1_status_turns_{s}'] = 0
@@ -497,6 +538,61 @@ def create_simple_features(data):
         p2_low_accuracy_moves = 0
         p1_total_moves = 0
         p2_total_moves = 0
+        
+        # === NEW: Specific Move Usage Tracking ===
+        # Track usage of specific important moves
+        p1_hyperbeam_usage = 0   # High power but requires recharge
+        p2_hyperbeam_usage = 0
+        p1_lovelykiss_usage = 0  # Sleep-inducing move
+        p2_lovelykiss_usage = 0
+        p1_wrap_usage = 0        # Trapping/binding move
+        p2_wrap_usage = 0
+        p1_softboiled_usage = 0  # Healing move (defensive strategy)
+        p2_softboiled_usage = 0
+        p1_thunderwave_usage = 0 # Paralysis-inducing move
+        p2_thunderwave_usage = 0
+        p1_psychic_usage = 0     # Powerful psychic-type move
+        p2_psychic_usage = 0
+        p1_icebeam_usage = 0     # Ice-type move with freeze chance
+        p2_icebeam_usage = 0
+        p1_drillpeck_usage = 0   # Flying-type physical move
+        p2_drillpeck_usage = 0
+        p1_counter_usage = 0     # Fighting-type counter move
+        p2_counter_usage = 0
+        p1_clamp_usage = 0       # Water-type trapping move
+        p2_clamp_usage = 0
+        p1_earthquake_usage = 0  # Ground-type high power move
+        p2_earthquake_usage = 0
+        p1_slash_usage = 0       # Normal-type high crit move
+        p2_slash_usage = 0
+        p1_stunspore_usage = 0   # Grass-type paralysis move
+        p2_stunspore_usage = 0
+        p1_seismictoss_usage = 0 # Fighting-type fixed damage move
+        p2_seismictoss_usage = 0
+        p1_surf_usage = 0        # Water-type high power move
+        p2_surf_usage = 0
+        p1_nightshade_usage = 0  # Ghost-type fixed damage move
+        p2_nightshade_usage = 0
+        p1_razorleaf_usage = 0   # Grass-type high crit move
+        p2_razorleaf_usage = 0
+        p1_doublekick_usage = 0  # Fighting-type multi-hit move
+        p2_doublekick_usage = 0
+        p1_toxic_usage = 0       # Poison-type badly poison move
+        p2_toxic_usage = 0
+        p1_confuseray_usage = 0  # Ghost-type confusion move
+        p2_confuseray_usage = 0
+        p1_amnesia_usage = 0     # Psychic-type special defense boost
+        p2_amnesia_usage = 0
+        p1_doubleedge_usage = 0  # Normal-type high power recoil move
+        p2_doubleedge_usage = 0
+        p1_rockslide_usage = 0   # Rock-type flinch move
+        p2_rockslide_usage = 0
+        p1_supersonic_usage = 0  # Normal-type confusion move
+        p2_supersonic_usage = 0
+        p1_sweetkiss_usage = 0   # Fairy-type confusion move
+        p2_sweetkiss_usage = 0
+        p1_dizzypunch_usage = 0  # Normal-type confusion move
+        p2_dizzypunch_usage = 0
 
         # Map turns for quick lookup
         timeline_by_turn = {int(entry.get('turn', i+1)): entry for i, entry in enumerate(timeline)}
@@ -798,6 +894,222 @@ def create_simple_features(data):
                             p2_move_accuracies.append(100.0)
                     else:
                         p2_move_accuracies.append(100.0)
+                
+                # === NEW: Track Specific Move Usage ===
+                # Track usage of hyperbeam, lovelykiss, wrap, softboiled, thunderwave, psychic, icebeam
+                if p1_move and isinstance(p1_move, dict) and p1_move.get('name'):
+                    move_name = str(p1_move.get('name', '')).lower().replace(' ', '').replace('-', '')
+                    
+                    # Track Hyper Beam usage (high power, requires recharge)
+                    if 'hyperbeam' in move_name or 'hyper beam' in str(p1_move.get('name', '')).lower():
+                        p1_hyperbeam_usage += 1
+                    
+                    # Track Lovely Kiss usage (sleep-inducing move)
+                    elif 'lovelykiss' in move_name or 'lovely kiss' in str(p1_move.get('name', '')).lower():
+                        p1_lovelykiss_usage += 1
+                    
+                    # Track Wrap usage (trapping/binding move)
+                    elif 'wrap' == move_name or str(p1_move.get('name', '')).lower().strip() == 'wrap':
+                        p1_wrap_usage += 1
+                    
+                    # Track Softboiled usage (healing move, defensive strategy)
+                    elif 'softboiled' in move_name or 'soft boiled' in str(p1_move.get('name', '')).lower():
+                        p1_softboiled_usage += 1
+                    
+                    # Track Thunder Wave usage (paralysis-inducing move)
+                    elif 'thunderwave' in move_name or 'thunder wave' in str(p1_move.get('name', '')).lower():
+                        p1_thunderwave_usage += 1
+                    
+                    # Track Psychic usage (powerful psychic-type move)
+                    elif 'psychic' in move_name or str(p1_move.get('name', '')).lower().strip() == 'psychic':
+                        p1_psychic_usage += 1
+                    
+                    # Track Ice Beam usage (ice-type move with freeze chance)
+                    elif 'icebeam' in move_name or 'ice beam' in str(p1_move.get('name', '')).lower():
+                        p1_icebeam_usage += 1
+                    
+                    # Track Drill Peck usage (flying-type physical move)
+                    elif 'drillpeck' in move_name or 'drill peck' in str(p1_move.get('name', '')).lower():
+                        p1_drillpeck_usage += 1
+                    
+                    # Track Counter usage (fighting-type counter move)
+                    elif 'counter' == move_name or str(p1_move.get('name', '')).lower().strip() == 'counter':
+                        p1_counter_usage += 1
+                    
+                    # Track Clamp usage (water-type trapping move)
+                    elif 'clamp' == move_name or str(p1_move.get('name', '')).lower().strip() == 'clamp':
+                        p1_clamp_usage += 1
+                    
+                    # Track Earthquake usage (ground-type high power move)
+                    elif 'earthquake' in move_name or str(p1_move.get('name', '')).lower().strip() == 'earthquake':
+                        p1_earthquake_usage += 1
+                    
+                    # Track Slash usage (normal-type high crit move)
+                    elif 'slash' == move_name or str(p1_move.get('name', '')).lower().strip() == 'slash':
+                        p1_slash_usage += 1
+                    
+                    # Track Stun Spore usage (grass-type paralysis move)
+                    elif 'stunspore' in move_name or 'stun spore' in str(p1_move.get('name', '')).lower():
+                        p1_stunspore_usage += 1
+                    
+                    # Track Seismic Toss usage (fighting-type fixed damage move)
+                    elif 'seismictoss' in move_name or 'seismic toss' in str(p1_move.get('name', '')).lower():
+                        p1_seismictoss_usage += 1
+                    
+                    # Track Surf usage (water-type high power move)
+                    elif 'surf' == move_name or str(p1_move.get('name', '')).lower().strip() == 'surf':
+                        p1_surf_usage += 1
+                    
+                    # Track Night Shade usage (ghost-type fixed damage move)
+                    elif 'nightshade' in move_name or 'night shade' in str(p1_move.get('name', '')).lower():
+                        p1_nightshade_usage += 1
+                    
+                    # Track Razor Leaf usage (grass-type high crit move)
+                    elif 'razorleaf' in move_name or 'razor leaf' in str(p1_move.get('name', '')).lower():
+                        p1_razorleaf_usage += 1
+                    
+                    # Track Double Kick usage (fighting-type multi-hit move)
+                    elif 'doublekick' in move_name or 'double kick' in str(p1_move.get('name', '')).lower():
+                        p1_doublekick_usage += 1
+                    
+                    # Track Toxic usage (poison-type badly poison move)
+                    elif 'toxic' == move_name or str(p1_move.get('name', '')).lower().strip() == 'toxic':
+                        p1_toxic_usage += 1
+                    
+                    # Track Confuse Ray usage (ghost-type confusion move)
+                    elif 'confuseray' in move_name or 'confuse ray' in str(p1_move.get('name', '')).lower():
+                        p1_confuseray_usage += 1
+                    
+                    # Track Amnesia usage (psychic-type special defense boost)
+                    elif 'amnesia' == move_name or str(p1_move.get('name', '')).lower().strip() == 'amnesia':
+                        p1_amnesia_usage += 1
+                    
+                    # Track Double-Edge usage (normal-type high power recoil move)
+                    elif 'doubleedge' in move_name or 'double edge' in str(p1_move.get('name', '')).lower() or 'double-edge' in str(p1_move.get('name', '')).lower():
+                        p1_doubleedge_usage += 1
+                    
+                    # Track Rock Slide usage (rock-type flinch move)
+                    elif 'rockslide' in move_name or 'rock slide' in str(p1_move.get('name', '')).lower():
+                        p1_rockslide_usage += 1
+                    
+                    # Track Supersonic usage (normal-type confusion move)
+                    elif 'supersonic' in move_name or str(p1_move.get('name', '')).lower().strip() == 'supersonic':
+                        p1_supersonic_usage += 1
+                    
+                    # Track Sweet Kiss usage (fairy-type confusion move)
+                    elif 'sweetkiss' in move_name or 'sweet kiss' in str(p1_move.get('name', '')).lower():
+                        p1_sweetkiss_usage += 1
+                    
+                    # Track Dizzy Punch usage (normal-type confusion move)
+                    elif 'dizzypunch' in move_name or 'dizzy punch' in str(p1_move.get('name', '')).lower():
+                        p1_dizzypunch_usage += 1
+                
+                if p2_move and isinstance(p2_move, dict) and p2_move.get('name'):
+                    move_name = str(p2_move.get('name', '')).lower().replace(' ', '').replace('-', '')
+                    
+                    # Track Hyper Beam usage (high power, requires recharge)
+                    if 'hyperbeam' in move_name or 'hyper beam' in str(p2_move.get('name', '')).lower():
+                        p2_hyperbeam_usage += 1
+                    
+                    # Track Lovely Kiss usage (sleep-inducing move)
+                    elif 'lovelykiss' in move_name or 'lovely kiss' in str(p2_move.get('name', '')).lower():
+                        p2_lovelykiss_usage += 1
+                    
+                    # Track Wrap usage (trapping/binding move)
+                    elif 'wrap' == move_name or str(p2_move.get('name', '')).lower().strip() == 'wrap':
+                        p2_wrap_usage += 1
+                    
+                    # Track Softboiled usage (healing move, defensive strategy)
+                    elif 'softboiled' in move_name or 'soft boiled' in str(p2_move.get('name', '')).lower():
+                        p2_softboiled_usage += 1
+                    
+                    # Track Thunder Wave usage (paralysis-inducing move)
+                    elif 'thunderwave' in move_name or 'thunder wave' in str(p2_move.get('name', '')).lower():
+                        p2_thunderwave_usage += 1
+                    
+                    # Track Psychic usage (powerful psychic-type move)
+                    elif 'psychic' in move_name or str(p2_move.get('name', '')).lower().strip() == 'psychic':
+                        p2_psychic_usage += 1
+                    
+                    # Track Ice Beam usage (ice-type move with freeze chance)
+                    elif 'icebeam' in move_name or 'ice beam' in str(p2_move.get('name', '')).lower():
+                        p2_icebeam_usage += 1
+                    
+                    # Track Drill Peck usage (flying-type physical move)
+                    elif 'drillpeck' in move_name or 'drill peck' in str(p2_move.get('name', '')).lower():
+                        p2_drillpeck_usage += 1
+                    
+                    # Track Counter usage (fighting-type counter move)
+                    elif 'counter' == move_name or str(p2_move.get('name', '')).lower().strip() == 'counter':
+                        p2_counter_usage += 1
+                    
+                    # Track Clamp usage (water-type trapping move)
+                    elif 'clamp' == move_name or str(p2_move.get('name', '')).lower().strip() == 'clamp':
+                        p2_clamp_usage += 1
+                    
+                    # Track Earthquake usage (ground-type high power move)
+                    elif 'earthquake' in move_name or str(p2_move.get('name', '')).lower().strip() == 'earthquake':
+                        p2_earthquake_usage += 1
+                    
+                    # Track Slash usage (normal-type high crit move)
+                    elif 'slash' == move_name or str(p2_move.get('name', '')).lower().strip() == 'slash':
+                        p2_slash_usage += 1
+                    
+                    # Track Stun Spore usage (grass-type paralysis move)
+                    elif 'stunspore' in move_name or 'stun spore' in str(p2_move.get('name', '')).lower():
+                        p2_stunspore_usage += 1
+                    
+                    # Track Seismic Toss usage (fighting-type fixed damage move)
+                    elif 'seismictoss' in move_name or 'seismic toss' in str(p2_move.get('name', '')).lower():
+                        p2_seismictoss_usage += 1
+                    
+                    # Track Surf usage (water-type high power move)
+                    elif 'surf' == move_name or str(p2_move.get('name', '')).lower().strip() == 'surf':
+                        p2_surf_usage += 1
+                    
+                    # Track Night Shade usage (ghost-type fixed damage move)
+                    elif 'nightshade' in move_name or 'night shade' in str(p2_move.get('name', '')).lower():
+                        p2_nightshade_usage += 1
+                    
+                    # Track Razor Leaf usage (grass-type high crit move)
+                    elif 'razorleaf' in move_name or 'razor leaf' in str(p2_move.get('name', '')).lower():
+                        p2_razorleaf_usage += 1
+                    
+                    # Track Double Kick usage (fighting-type multi-hit move)
+                    elif 'doublekick' in move_name or 'double kick' in str(p2_move.get('name', '')).lower():
+                        p2_doublekick_usage += 1
+                    
+                    # Track Toxic usage (poison-type badly poison move)
+                    elif 'toxic' == move_name or str(p2_move.get('name', '')).lower().strip() == 'toxic':
+                        p2_toxic_usage += 1
+                    
+                    # Track Confuse Ray usage (ghost-type confusion move)
+                    elif 'confuseray' in move_name or 'confuse ray' in str(p2_move.get('name', '')).lower():
+                        p2_confuseray_usage += 1
+                    
+                    # Track Amnesia usage (psychic-type special defense boost)
+                    elif 'amnesia' == move_name or str(p2_move.get('name', '')).lower().strip() == 'amnesia':
+                        p2_amnesia_usage += 1
+                    
+                    # Track Double-Edge usage (normal-type high power recoil move)
+                    elif 'doubleedge' in move_name or 'double edge' in str(p2_move.get('name', '')).lower() or 'double-edge' in str(p2_move.get('name', '')).lower():
+                        p2_doubleedge_usage += 1
+                    
+                    # Track Rock Slide usage (rock-type flinch move)
+                    elif 'rockslide' in move_name or 'rock slide' in str(p2_move.get('name', '')).lower():
+                        p2_rockslide_usage += 1
+                    
+                    # Track Supersonic usage (normal-type confusion move)
+                    elif 'supersonic' in move_name or str(p2_move.get('name', '')).lower().strip() == 'supersonic':
+                        p2_supersonic_usage += 1
+                    
+                    # Track Sweet Kiss usage (fairy-type confusion move)
+                    elif 'sweetkiss' in move_name or 'sweet kiss' in str(p2_move.get('name', '')).lower():
+                        p2_sweetkiss_usage += 1
+                    
+                    # Track Dizzy Punch usage (normal-type confusion move)
+                    elif 'dizzypunch' in move_name or 'dizzy punch' in str(p2_move.get('name', '')).lower():
+                        p2_dizzypunch_usage += 1
                 
                 # === NEW: Track "Hail Mary" Plays ===
                 # Count high-risk, high-reward moves (accuracy < 80%) used at low HP (< 25%)
@@ -1907,6 +2219,112 @@ def create_simple_features(data):
         features['p2_low_accuracy_move_count'] = int(p2_low_accuracy_moves)
         features['low_accuracy_move_diff'] = int(p1_low_accuracy_moves - p2_low_accuracy_moves)
         
+        # === NEW: Specific Move Usage Features ===
+        # Track usage of strategically important moves
+        features['p1_hyperbeam_usage'] = int(p1_hyperbeam_usage)
+        features['p2_hyperbeam_usage'] = int(p2_hyperbeam_usage)
+        features['hyperbeam_usage_diff'] = int(p1_hyperbeam_usage - p2_hyperbeam_usage)
+        
+        features['p1_lovelykiss_usage'] = int(p1_lovelykiss_usage)
+        features['p2_lovelykiss_usage'] = int(p2_lovelykiss_usage)
+        features['lovelykiss_usage_diff'] = int(p1_lovelykiss_usage - p2_lovelykiss_usage)
+        
+        features['p1_wrap_usage'] = int(p1_wrap_usage)
+        features['p2_wrap_usage'] = int(p2_wrap_usage)
+        features['wrap_usage_diff'] = int(p1_wrap_usage - p2_wrap_usage)
+        
+        features['p1_softboiled_usage'] = int(p1_softboiled_usage)
+        features['p2_softboiled_usage'] = int(p2_softboiled_usage)
+        features['softboiled_usage_diff'] = int(p1_softboiled_usage - p2_softboiled_usage)
+        
+        features['p1_thunderwave_usage'] = int(p1_thunderwave_usage)
+        features['p2_thunderwave_usage'] = int(p2_thunderwave_usage)
+        features['thunderwave_usage_diff'] = int(p1_thunderwave_usage - p2_thunderwave_usage)
+        
+        features['p1_psychic_usage'] = int(p1_psychic_usage)
+        features['p2_psychic_usage'] = int(p2_psychic_usage)
+        features['psychic_usage_diff'] = int(p1_psychic_usage - p2_psychic_usage)
+        
+        features['p1_icebeam_usage'] = int(p1_icebeam_usage)
+        features['p2_icebeam_usage'] = int(p2_icebeam_usage)
+        features['icebeam_usage_diff'] = int(p1_icebeam_usage - p2_icebeam_usage)
+        
+        features['p1_drillpeck_usage'] = int(p1_drillpeck_usage)
+        features['p2_drillpeck_usage'] = int(p2_drillpeck_usage)
+        features['drillpeck_usage_diff'] = int(p1_drillpeck_usage - p2_drillpeck_usage)
+        
+        features['p1_counter_usage'] = int(p1_counter_usage)
+        features['p2_counter_usage'] = int(p2_counter_usage)
+        features['counter_usage_diff'] = int(p1_counter_usage - p2_counter_usage)
+        
+        features['p1_clamp_usage'] = int(p1_clamp_usage)
+        features['p2_clamp_usage'] = int(p2_clamp_usage)
+        features['clamp_usage_diff'] = int(p1_clamp_usage - p2_clamp_usage)
+        
+        features['p1_earthquake_usage'] = int(p1_earthquake_usage)
+        features['p2_earthquake_usage'] = int(p2_earthquake_usage)
+        features['earthquake_usage_diff'] = int(p1_earthquake_usage - p2_earthquake_usage)
+        
+        features['p1_slash_usage'] = int(p1_slash_usage)
+        features['p2_slash_usage'] = int(p2_slash_usage)
+        features['slash_usage_diff'] = int(p1_slash_usage - p2_slash_usage)
+        
+        features['p1_stunspore_usage'] = int(p1_stunspore_usage)
+        features['p2_stunspore_usage'] = int(p2_stunspore_usage)
+        features['stunspore_usage_diff'] = int(p1_stunspore_usage - p2_stunspore_usage)
+        
+        features['p1_seismictoss_usage'] = int(p1_seismictoss_usage)
+        features['p2_seismictoss_usage'] = int(p2_seismictoss_usage)
+        features['seismictoss_usage_diff'] = int(p1_seismictoss_usage - p2_seismictoss_usage)
+        
+        features['p1_surf_usage'] = int(p1_surf_usage)
+        features['p2_surf_usage'] = int(p2_surf_usage)
+        features['surf_usage_diff'] = int(p1_surf_usage - p2_surf_usage)
+        
+        features['p1_nightshade_usage'] = int(p1_nightshade_usage)
+        features['p2_nightshade_usage'] = int(p2_nightshade_usage)
+        features['nightshade_usage_diff'] = int(p1_nightshade_usage - p2_nightshade_usage)
+        
+        features['p1_razorleaf_usage'] = int(p1_razorleaf_usage)
+        features['p2_razorleaf_usage'] = int(p2_razorleaf_usage)
+        features['razorleaf_usage_diff'] = int(p1_razorleaf_usage - p2_razorleaf_usage)
+        
+        features['p1_doublekick_usage'] = int(p1_doublekick_usage)
+        features['p2_doublekick_usage'] = int(p2_doublekick_usage)
+        features['doublekick_usage_diff'] = int(p1_doublekick_usage - p2_doublekick_usage)
+        
+        features['p1_toxic_usage'] = int(p1_toxic_usage)
+        features['p2_toxic_usage'] = int(p2_toxic_usage)
+        features['toxic_usage_diff'] = int(p1_toxic_usage - p2_toxic_usage)
+        
+        features['p1_confuseray_usage'] = int(p1_confuseray_usage)
+        features['p2_confuseray_usage'] = int(p2_confuseray_usage)
+        features['confuseray_usage_diff'] = int(p1_confuseray_usage - p2_confuseray_usage)
+        
+        features['p1_amnesia_usage'] = int(p1_amnesia_usage)
+        features['p2_amnesia_usage'] = int(p2_amnesia_usage)
+        features['amnesia_usage_diff'] = int(p1_amnesia_usage - p2_amnesia_usage)
+        
+        features['p1_doubleedge_usage'] = int(p1_doubleedge_usage)
+        features['p2_doubleedge_usage'] = int(p2_doubleedge_usage)
+        features['doubleedge_usage_diff'] = int(p1_doubleedge_usage - p2_doubleedge_usage)
+        
+        features['p1_rockslide_usage'] = int(p1_rockslide_usage)
+        features['p2_rockslide_usage'] = int(p2_rockslide_usage)
+        features['rockslide_usage_diff'] = int(p1_rockslide_usage - p2_rockslide_usage)
+        
+        features['p1_supersonic_usage'] = int(p1_supersonic_usage)
+        features['p2_supersonic_usage'] = int(p2_supersonic_usage)
+        features['supersonic_usage_diff'] = int(p1_supersonic_usage - p2_supersonic_usage)
+        
+        features['p1_sweetkiss_usage'] = int(p1_sweetkiss_usage)
+        features['p2_sweetkiss_usage'] = int(p2_sweetkiss_usage)
+        features['sweetkiss_usage_diff'] = int(p1_sweetkiss_usage - p2_sweetkiss_usage)
+        
+        features['p1_dizzypunch_usage'] = int(p1_dizzypunch_usage)
+        features['p2_dizzypunch_usage'] = int(p2_dizzypunch_usage)
+        features['dizzypunch_usage_diff'] = int(p1_dizzypunch_usage - p2_dizzypunch_usage)
+        
         # === NEW: Predictive Switch Features ===
         # Measures player skill in anticipating opponent moves and switching defensively
         p1_predictive_switch_rate = float(p1_predictive_switches) / float(p1_total_switches_analyzed) if p1_total_switches_analyzed > 0 else 0.0
@@ -2753,6 +3171,165 @@ def create_simple_features(data):
         # 7. Lead quality
         common_leads = ['starmie', 'alakazam', 'jynx', 'gengar', 'tauros', 'exeggutor']
         features['p2_lead_is_common'] = int(p2_lead_name in common_leads)
+        
+        # 8. Specific matchup features (Jynx vs Alakazam)
+        # Check actual Pokemon that appeared in battle from timeline (not just team composition)
+        p1_pokemon_seen = set()
+        p2_pokemon_seen = set()
+        
+        # Collect all Pokemon names that appeared in battle timeline
+        for t in range(1, 31):  # Check turns 1-30
+            if t in p1_name_by_turn and p1_name_by_turn[t]:
+                p1_pokemon_seen.add(p1_name_by_turn[t].lower())
+            if t in p2_name_by_turn and p2_name_by_turn[t]:
+                p2_pokemon_seen.add(p2_name_by_turn[t].lower())
+        
+        # Jynx vs Alakazam matchups (psychic type speed tier battles)
+        p1_used_jynx = 'jynx' in p1_pokemon_seen
+        p1_used_alakazam = 'alakazam' in p1_pokemon_seen
+        p2_used_jynx = 'jynx' in p2_pokemon_seen
+        p2_used_alakazam = 'alakazam' in p2_pokemon_seen
+        
+        # P1 Jynx vs P2 Alakazam (P1 has speed advantage, both are psychic sweepers)
+        features['p1_jynx_vs_p2_alakazam'] = int(p1_used_jynx and p2_used_alakazam)
+        
+        # P1 Alakazam vs P2 Jynx (P2 has speed advantage) 
+        features['p1_alakazam_vs_p2_jynx'] = int(p1_used_alakazam and p2_used_jynx)
+        
+        # 8.5. Advanced Pokemon Matchup Features
+        # Based on battle analysis - most dominant, challenging, and favorable matchups
+        
+        # Most DOMINANT direct matchups for P1 (high win rates)
+        p1_used_gengar = 'gengar' in p1_pokemon_seen
+        p2_used_dragonite = 'dragonite' in p2_pokemon_seen
+        p2_used_charizard = 'charizard' in p2_pokemon_seen
+        p1_used_golem = 'golem' in p1_pokemon_seen
+        p2_used_jolteon = 'jolteon' in p2_pokemon_seen
+        p1_used_starmie = 'starmie' in p1_pokemon_seen
+        p1_used_exeggutor = 'exeggutor' in p1_pokemon_seen
+        p2_used_slowbro = 'slowbro' in p2_pokemon_seen
+        
+        # Top dominant matchups (>65% P1 win rate with good sample size)
+        features['p1_alakazam_vs_p2_charizard'] = int(p1_used_alakazam and p2_used_charizard)  # 82.7%
+        features['p1_gengar_vs_p2_dragonite'] = int(p1_used_gengar and p2_used_dragonite)    # 81.6%
+        features['p1_golem_vs_p2_jolteon'] = int(p1_used_golem and p2_used_jolteon)          # 69.0%
+        features['p1_starmie_vs_p2_dragonite'] = int(p1_used_starmie and p2_used_dragonite)  # 68.8%
+        features['p1_exeggutor_vs_p2_slowbro'] = int(p1_used_exeggutor and p2_used_slowbro)  # 67.7%
+        
+        # Most CHALLENGING direct matchups for P1 (low win rates)
+        p2_used_gengar = 'gengar' in p2_pokemon_seen
+        p1_used_dragonite = 'dragonite' in p1_pokemon_seen
+        p1_used_slowbro = 'slowbro' in p1_pokemon_seen
+        p2_used_rhydon = 'rhydon' in p2_pokemon_seen
+        p1_used_lapras = 'lapras' in p1_pokemon_seen
+        p2_used_zapdos = 'zapdos' in p2_pokemon_seen
+        
+        # Top challenging matchups (<30% P1 win rate with good sample size)
+        features['p1_dragonite_vs_p2_gengar'] = int(p1_used_dragonite and p2_used_gengar)    # 13.4%
+        features['p1_slowbro_vs_p2_rhydon'] = int(p1_used_slowbro and p2_used_rhydon)        # 20.7%
+        features['p1_lapras_vs_p2_jolteon'] = int(p1_used_lapras and p2_used_jolteon)        # 25.8%
+        features['p1_slowbro_vs_p2_zapdos'] = int(p1_used_slowbro and p2_used_zapdos)        # 27.1%
+        
+        # Most FAVORABLE team presence matchups for P1 (when both Pokemon are on teams)
+        p1_used_cloyster = 'cloyster' in p1_pokemon_seen
+        
+        # Top favorable team matchups (>65% P1 win rate with 100+ battles)
+        features['p1_starmie_vs_p2_dragonite_team'] = int(p1_used_starmie and p2_used_dragonite)  # 69.9%
+        features['p1_cloyster_vs_p2_rhydon_team'] = int(p1_used_cloyster and p2_used_rhydon)      # 67.6%
+        features['p1_starmie_vs_p2_slowbro_team'] = int(p1_used_starmie and p2_used_slowbro)      # 67.2%
+        features['p1_cloyster_vs_p2_slowbro_team'] = int(p1_used_cloyster and p2_used_slowbro)    # 66.9%
+        features['p1_jynx_vs_p2_slowbro_team'] = int(p1_used_jynx and p2_used_slowbro)            # 66.4%
+        
+        # Aggregate matchup advantage features
+        dominant_matchups = [
+            features['p1_alakazam_vs_p2_charizard'],
+            features['p1_gengar_vs_p2_dragonite'],
+            features['p1_golem_vs_p2_jolteon'],
+            features['p1_starmie_vs_p2_dragonite'],
+            features['p1_exeggutor_vs_p2_slowbro']
+        ]
+        
+        challenging_matchups = [
+            features['p1_dragonite_vs_p2_gengar'],
+            features['p1_slowbro_vs_p2_rhydon'],
+            features['p1_lapras_vs_p2_jolteon'],
+            features['p1_slowbro_vs_p2_zapdos']
+        ]
+        
+        favorable_team_matchups = [
+            features['p1_starmie_vs_p2_dragonite_team'],
+            features['p1_cloyster_vs_p2_rhydon_team'],
+            features['p1_starmie_vs_p2_slowbro_team'],
+            features['p1_cloyster_vs_p2_slowbro_team'],
+            features['p1_jynx_vs_p2_slowbro_team']
+        ]
+        
+        # Count and ratio features
+        features['p1_dominant_matchup_count'] = sum(dominant_matchups)
+        features['p1_challenging_matchup_count'] = sum(challenging_matchups)
+        features['p1_favorable_team_matchup_count'] = sum(favorable_team_matchups)
+        
+        total_special_matchups = sum(dominant_matchups) + sum(challenging_matchups) + sum(favorable_team_matchups)
+        if total_special_matchups > 0:
+            features['p1_matchup_advantage_ratio'] = (sum(dominant_matchups) + sum(favorable_team_matchups)) / total_special_matchups
+        else:
+            features['p1_matchup_advantage_ratio'] = 0.5  # Neutral when no special matchups
+        
+        # 9. Team Composition Features (High/Low Performance Teams)
+        # Based on win rate analysis from 30+ battle teams
+        
+        def get_team_composition(team_details):
+            """Get normalized team composition as sorted tuple"""
+            if not team_details:
+                return tuple()
+            pokemon_names = []
+            for pokemon in team_details:
+                name = pokemon.get('name')
+                if name:
+                    pokemon_names.append(name.lower())
+            return tuple(sorted(pokemon_names))
+        
+        # Get P1 team composition
+        p1_team = get_team_composition(battle.get('p1_team_details', []))
+        
+        # High-performing teams (>60% win rate)
+        high_perf_teams = [
+            tuple(sorted(['alakazam', 'chansey', 'exeggutor', 'rhydon', 'snorlax', 'starmie'])),  # 93.0%
+            tuple(sorted(['alakazam', 'exeggutor', 'gengar', 'jolteon', 'rhydon', 'tauros'])),    # 82.1%
+            tuple(sorted(['alakazam', 'articuno', 'cloyster', 'exeggutor', 'golem', 'tauros'])), # 76.2%
+            tuple(sorted(['chansey', 'cloyster', 'exeggutor', 'jynx', 'snorlax', 'tauros'])),     # 72.2%
+            # Additional teams (37.0% - 35.6% win rate - moving from low to high performance)
+            tuple(sorted(['alakazam', 'chansey', 'rhydon', 'snorlax', 'starmie', 'tauros'])),    # 37.0%
+            tuple(sorted(['chansey', 'jolteon', 'jynx', 'snorlax', 'starmie', 'tauros'])),       # 36.8%
+            tuple(sorted(['chansey', 'exeggutor', 'golem', 'lapras', 'starmie', 'tauros'])),     # 36.4%
+            tuple(sorted(['chansey', 'exeggutor', 'golem', 'snorlax', 'starmie', 'tauros'])),    # 36.0%
+            tuple(sorted(['chansey', 'exeggutor', 'jynx', 'slowbro', 'snorlax', 'tauros'])),     # 35.6%
+            tuple(sorted(['alakazam', 'chansey', 'exeggutor', 'slowbro', 'snorlax', 'tauros']))  # 35.6%
+        ]
+        
+        # Low-performing teams (<35% win rate - keeping only the truly worst performers)
+        low_perf_teams = [
+            tuple(sorted(['chansey', 'gengar', 'snorlax', 'starmie', 'tauros', 'zapdos'])),      # 29.8%
+            tuple(sorted(['chansey', 'exeggutor', 'golem', 'jynx', 'snorlax', 'tauros'])),      # 31.0%
+            tuple(sorted(['alakazam', 'chansey', 'exeggutor', 'golem', 'snorlax', 'tauros'])),  # 34.7%
+            tuple(sorted(['alakazam', 'chansey', 'gengar', 'snorlax', 'starmie', 'tauros']))    # 35.2%
+        ]
+        
+        # P1 team performance indicators
+        features['p1_high_performance_team'] = int(p1_team in high_perf_teams)
+        features['p1_low_performance_team'] = int(p1_team in low_perf_teams)
+        
+        # Specific high-performing team indicators
+        features['p1_team_alakazam_chansey_rhydon_starmie'] = int(p1_team == high_perf_teams[0])  # Best team
+        features['p1_team_alakazam_gengar_jolteon_rhydon'] = int(p1_team == high_perf_teams[1])   # 2nd best
+        features['p1_team_alakazam_articuno_cloyster_golem'] = int(p1_team == high_perf_teams[2]) # 3rd best
+        features['p1_team_chansey_cloyster_jynx_tauros'] = int(p1_team == high_perf_teams[3])     # 4th best
+        
+        # Specific low-performing team indicators
+        features['p1_team_chansey_gengar_zapdos'] = int(p1_team == low_perf_teams[0])             # Worst team
+        features['p1_team_chansey_golem_jynx'] = int(p1_team == low_perf_teams[1])                # 2nd worst
+        features['p1_team_alakazam_chansey_golem'] = int(p1_team == low_perf_teams[2])            # 3rd worst
+        features['p1_team_alakazam_gengar_starmie'] = int(p1_team == low_perf_teams[3])           # 4th worst
         
         # ============================================
         # === END POKEMON IDENTITY FEATURES ===

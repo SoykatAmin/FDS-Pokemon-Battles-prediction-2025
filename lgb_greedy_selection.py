@@ -106,8 +106,8 @@ def evaluate_lgb_with_features(X, y, selected_features):
 
 def load_existing_selection():
     """Load existing selected features if available"""
-    selected_features_file = os.path.join('reports', 'lgb_selected_features.csv')
-    results_file = os.path.join('reports', 'lgb_greedy_selection.csv')
+    selected_features_file = os.path.join('reports', 'greedy_features', 'lgb_selected_features.csv')
+    results_file = os.path.join('reports', 'greedy_features', 'lgb_greedy_selection.csv')
     
     if os.path.exists(selected_features_file):
         try:
@@ -200,11 +200,11 @@ def greedy_feature_selection(train_df, y, ranked_features, max_features=500):
             if current_count % 1 == 0:
                 # Save intermediate results
                 temp_results_df = pd.DataFrame(results)
-                temp_results_file = os.path.join('reports', 'lgb_greedy_selection.csv')
+                temp_results_file = os.path.join('reports', 'greedy_features', 'lgb_greedy_selection.csv')
                 temp_results_df.to_csv(temp_results_file, index=False)
                 
                 # Save intermediate selected features
-                temp_selected_file = os.path.join('reports', 'lgb_selected_features.csv')
+                temp_selected_file = os.path.join('reports', 'greedy_features', 'lgb_selected_features.csv')
                 temp_selected_df = pd.DataFrame({'feature': selected_features})
                 temp_selected_df.to_csv(temp_selected_file, index=False)
                 
@@ -235,11 +235,11 @@ def main():
         results_df = pd.DataFrame(results)
         
         # Save results
-        results_file = os.path.join('reports', 'lgb_greedy_selection.csv')
+        results_file = os.path.join('reports', 'greedy_features', 'lgb_greedy_selection.csv')
         results_df.to_csv(results_file, index=False)
         
         # Save selected features
-        selected_features_file = os.path.join('reports', 'lgb_selected_features.csv')
+        selected_features_file = os.path.join('reports', 'greedy_features', 'lgb_selected_features.csv')
         selected_df = pd.DataFrame({'feature': selected_features})
         selected_df.to_csv(selected_features_file, index=False)
         

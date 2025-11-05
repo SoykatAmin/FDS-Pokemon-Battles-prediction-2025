@@ -101,8 +101,8 @@ def evaluate_catboost_with_features(X, y, selected_features):
 
 def load_existing_selection():
     """Load existing selected features if available"""
-    selected_features_file = os.path.join('reports', 'catboost_selected_features.csv')
-    results_file = os.path.join('reports', 'catboost_greedy_selection.csv')
+    selected_features_file = os.path.join('reports', 'greedy_features', 'catboost_selected_features.csv')
+    results_file = os.path.join('reports', 'greedy_features', 'catboost_greedy_selection.csv')
     
     if os.path.exists(selected_features_file):
         try:
@@ -195,11 +195,11 @@ def greedy_feature_selection(train_df, y, ranked_features, max_features=200):
             if current_count % 1 == 0:
                 # Save intermediate results
                 temp_results_df = pd.DataFrame(results)
-                temp_results_file = os.path.join('reports', 'catboost_greedy_selection.csv')
+                temp_results_file = os.path.join('reports', 'greedy_features', 'catboost_greedy_selection.csv')
                 temp_results_df.to_csv(temp_results_file, index=False)
                 
                 # Save intermediate selected features
-                temp_selected_file = os.path.join('reports', 'catboost_selected_features.csv')
+                temp_selected_file = os.path.join('reports', 'greedy_features', 'catboost_selected_features.csv')
                 temp_selected_df = pd.DataFrame({'feature': selected_features})
                 temp_selected_df.to_csv(temp_selected_file, index=False)
                 
@@ -219,7 +219,7 @@ def main():
     train_df, all_features, y = load_data()
     
     # Get ranked features from importance file
-    feature_importance_file = os.path.join('reports', 'feature_importances.csv')
+    feature_importance_file = os.path.join('reports', 'greedy_features', 'feature_importances.csv')
     ranked_features = get_ranked_features(feature_importance_file, all_features, max_features=500)
     
     # Perform greedy feature selection
@@ -230,11 +230,11 @@ def main():
         results_df = pd.DataFrame(results)
         
         # Save results
-        results_file = os.path.join('reports', 'catboost_greedy_selection.csv')
+        results_file = os.path.join('reports', 'greedy_features', 'catboost_greedy_selection.csv')
         results_df.to_csv(results_file, index=False)
         
         # Save selected features
-        selected_features_file = os.path.join('reports', 'catboost_selected_features.csv')
+        selected_features_file = os.path.join('reports', 'greedy_features', 'catboost_selected_features.csv')
         selected_df = pd.DataFrame({'feature': selected_features})
         selected_df.to_csv(selected_features_file, index=False)
         
