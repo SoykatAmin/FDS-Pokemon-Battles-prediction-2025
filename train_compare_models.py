@@ -2,6 +2,7 @@ import os
 import joblib
 import pandas as pd
 import numpy as np
+from sklearn.neighbors import KNeighborsClassifier
 from sklearn.pipeline import Pipeline
 from sklearn.impute import SimpleImputer
 from sklearn.preprocessing import StandardScaler
@@ -9,7 +10,7 @@ from sklearn.model_selection import StratifiedKFold, cross_validate
 from sklearn.linear_model import LogisticRegression
 from sklearn.ensemble import RandomForestClassifier, ExtraTreesClassifier, GradientBoostingClassifier
 from sklearn.ensemble import StackingClassifier, VotingClassifier
-from sklearn.svm import LinearSVC
+from sklearn.svm import SVC, LinearSVC
 import lightgbm as lgb
 import xgboost as xgb
 from catboost import CatBoostClassifier
@@ -20,6 +21,7 @@ from sklearn.model_selection import train_test_split
 import argparse
 from load_data import load_train_data
 from features import create_simple_features, add_interaction_features
+from sklearn.calibration import CalibratedClassifierCV
 
 # Configure matplotlib to use non-interactive backend to avoid tkinter warnings
 import matplotlib
@@ -28,6 +30,18 @@ import matplotlib.pyplot as plt
 
 import warnings
 warnings.filterwarnings("ignore", message="X does not have valid feature names")
+
+# Detect GPU availability
+try:
+    import torch
+    USE_GPU = torch.cuda.is_available()
+    if USE_GPU:
+        print("GPU detected! Will use GPU acceleration for compatible models.")
+    else:
+        print("No GPU detected. Using CPU.")
+except ImportError:
+    USE_GPU = False
+    print("PyTorch not installed. Using CPU.")
 
 # Paths
 TRAIN_PATH = os.path.join('dataset', 'train.jsonl')
@@ -42,8 +56,10 @@ parser = argparse.ArgumentParser(description='Train and compare models. Use --to
 parser.add_argument('--top-k', type=int, default=0, help='Number of top features to use (0 = all)')
 parser.add_argument('--no-interactions', action='store_true', help='Disable interaction features')
 # Add argument for selecting feature importance method
-parser.add_argument('--feature-importance-method', type=str, default='feature_importances.csv',
+parser.add_argument('--feature-list', type=str, default='feature_importances.csv',
                     help='Feature importance file to use (e.g., feature_importances.csv, feature_importances_permutation.csv, feature_importances_rf.csv, feature_importances_rfe.csv)')
+parser.add_argument('--model', type=str, default=None,
+                    help='(Optional) Name of a single model to evaluate and train (e.g., logreg, lgb, xgb, catboost, rf, extratrees, linearsvc, svm_rbf, knn)')
 args = parser.parse_args()
 
 # Feature extraction
@@ -59,7 +75,7 @@ else:
 # all available features in dataframe
 all_features = [c for c in train_df.columns if c not in ['battle_id', 'player_won']]
 # Update feature importance file path
-FEATURE_IMPORTANCE_CSV = os.path.join('reports', args.feature_importance_method)
+FEATURE_IMPORTANCE_CSV = os.path.join('reports', args.feature_list)
 TOP_K_FEATURES = args.top_k if args.top_k and args.top_k > 0 else None
 features = None
 
@@ -94,7 +110,7 @@ if TOP_K_FEATURES:
         features = all_features
 else:
     features = all_features
-    print(f'Using all {len(features)} features (no --top-k or top-k=0)')
+    print(f'Using all {len(features)} features from {FEATURE_IMPORTANCE_CSV} (no --top-k or top-k=0)')
 
 X = train_df[features].values # Convert to numpy immediately
 y = train_df['player_won'].values
@@ -277,48 +293,45 @@ class CaruanaEnsemble:
 # MODEL DEFINITIONS
 # ============================================
 
+# Use MultiLayerStacking implementation from separate module to avoid
+# heavy import-time behavior when importing this training module.
+from multilayer_stacking import MultiLayerStacking
+
+
 # Define models with TUNED hyperparameters from RandomizedSearchCV
 models = {
     'logreg': Pipeline([
         ('pre', preprocessor),
-        # TUNED (improved): Best CV ROC-AUC: 0.899416, params: {'penalty': 'l1', 'C': 0.11242100350620862, 'solver': 'saga'}
-        ('clf', LogisticRegression(random_state=42, solver='saga', max_iter=10000, n_jobs=-1, penalty='l1', C=0.11242100350620862))
-    ]),
-    'rf': Pipeline([
-        ('pre', preprocessor),
-        # IMPROVED: Best CV score: 0.8787 (2nd tuning with entropy, balanced weights, deeper trees)
-        ('clf', RandomForestClassifier(n_estimators=800, random_state=42, n_jobs=-1,
-                                       max_depth=25, min_samples_split=12, min_samples_leaf=1,
-                                       min_impurity_decrease=0.0005, max_features=0.3,
-                                       criterion='entropy', class_weight='balanced_subsample',
-                                       max_samples=0.8, ccp_alpha=0.0005, bootstrap=True))
+        # TUNED: Best CV ROC-AUC: 0.8999, params from logreg_search_results.csv trial 27
+        ('clf', LogisticRegression(random_state=42, solver='saga', max_iter=10000, n_jobs=-1, penalty='elasticnet', C=0.1, l1_ratio=0.321))
     ]),
     'lgb': Pipeline([
         ('pre', preprocessor),
-        # TUNED: Best CV score: 0.8914, params from lgb_search_results.csv rank 1
-        ('clf', lgb.LGBMClassifier(n_estimators=800, learning_rate=0.04, min_child_samples=20,
+        # TUNED: Best CV score: 0.8899, params from lgb_search_results.csv trial 22
+        ('clf', lgb.LGBMClassifier(n_estimators=565, learning_rate=0.0596, min_child_samples=21,
                                    verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
-                                   reg_alpha=2.5, reg_lambda=3.0, min_split_gain=0.015,
-                                   subsample=0.65, colsample_bytree=0.6, num_leaves=15, max_depth=7))
+                                   reg_alpha=2.01, reg_lambda=2.58, min_split_gain=0.0169,
+                                   subsample=0.661, colsample_bytree=0.609, num_leaves=32, max_depth=4))
     ])
 }
 
-# Add XGBoost - TUNED parameters (Best CV score: 0.8920)
+# Add XGBoost - TUNED parameters (Best CV score: 0.8893 from xgb_search_results.csv trial 21)
 models['xgb'] = Pipeline([
     ('pre', preprocessor),
-    ('clf', xgb.XGBClassifier(n_estimators=400, learning_rate=0.04, eval_metric='logloss',
+    ('clf', xgb.XGBClassifier(n_estimators=341, learning_rate=0.0324, eval_metric='logloss',
                               verbosity=0, random_state=42, n_jobs=4,
-                              reg_alpha=2.5, reg_lambda=3.0, subsample=0.65, colsample_bytree=0.7,
-                              max_depth=6, min_child_weight=10, gamma=0.03))
+                              reg_alpha=1.67, reg_lambda=2.89, subsample=0.733, colsample_bytree=0.666,
+                              max_depth=7, min_child_weight=13, gamma=0.0694,
+                              device='cuda' if USE_GPU else 'cpu'))
 ])
 
-# Add CatBoost - TUNED parameters (Best CV score: 0.8960 - BEST PERFORMER!)
+# Add CatBoost - TUNED parameters (Best CV score: 0.8930 from cat_search_results.csv trial 24)
 models['catboost'] = Pipeline([
     ('pre', preprocessor),
-    ('clf', CatBoostClassifier(iterations=500, learning_rate=0.04, depth=6,
+    ('clf', CatBoostClassifier(iterations=495, learning_rate=0.0373, depth=6,
                                random_state=42, verbose=0, thread_count=4,
-                               l2_leaf_reg=2.5, bagging_temperature=0.5,
-                               random_strength=0.5))
+                               l2_leaf_reg=2.56, bagging_temperature=1.40,
+                               random_strength=0.90))
 ])
 
 # Add NEW MODELS for diversity (tuned with tune_new_models.py)
@@ -335,98 +348,137 @@ models['gradientboost'] = Pipeline([
 models['linearsvc'] = Pipeline([
     ('pre', preprocessor),
     ('clf', LinearSVC(C=3.746401188473625, class_weight='balanced', loss='hinge',
-                      max_iter=10000, penalty='l2', random_state=42, dual=True))
+                      max_iter=50000, penalty='l2', random_state=42, dual=True))  # Increased max_iter to avoid convergence warnings
 ])
 
 # ExtraTrees - TUNED parameters (Best CV score: 0.8192)
-models['extratrees'] = Pipeline([
-    ('pre', preprocessor),
-    ('clf', ExtraTreesClassifier(n_estimators=500, bootstrap=False, criterion='entropy',
-                                  max_depth=None, max_features=0.5, min_impurity_decrease=0.0,
-                                  min_samples_leaf=8, min_samples_split=22,
-                                  random_state=42, n_jobs=-1))
-])
+# models['extratrees'] = Pipeline([
+#     ('pre', preprocessor),
+#     ('clf', ExtraTreesClassifier(n_estimators=422, bootstrap=False, criterion='entropy',
+#                                   max_depth=15, max_features=0.7, min_impurity_decrease=8.83839297253796e-05,
+#                                   min_samples_leaf=6, min_samples_split=5,
+#                                   random_state=42, n_jobs=-1))
+# ])
+# models['svm_rbf'] = Pipeline([
+#     ('pre', preprocessor),
+#     ('clf', SVC(kernel='rbf', probability=True, C=1.0, gamma='scale', random_state=42))
+# ])
+# models['knn'] = Pipeline([
+#     ('pre', preprocessor),
+#     ('clf', KNeighborsClassifier(n_neighbors=50, weights='distance', p=2, leaf_size=33, algorithm='auto', n_jobs=-1))
+# ])
 
 
 # Stacking ensemble - Using TUNED base learners + NEW MODELS for diversity
+# Note: Base estimators should NOT include preprocessing - StackingClassifier handles this via pipeline wrapper
+# Note: LinearSVC wrapped in CalibratedClassifierCV to enable predict_proba
 stack_estimators = [
-    ('logreg', Pipeline([
-        ('pre', preprocessor),
-        # Updated to improved tuned params
-        ('clf', LogisticRegression(random_state=42, solver='saga', max_iter=10000, penalty='l1', C=0.11242100350620862))
-    ])),
-    ('rf', Pipeline([
-        ('pre', preprocessor),
-        ('clf', RandomForestClassifier(n_estimators=800, random_state=42, n_jobs=-1,
-                                       max_depth=25, min_samples_split=12, min_samples_leaf=1,
-                                       min_impurity_decrease=0.0005, max_features=0.3,
-                                       criterion='entropy', class_weight='balanced_subsample',
-                                       max_samples=0.8, ccp_alpha=0.0005, bootstrap=True))
-    ])),
-    ('lgb', Pipeline([
-        ('pre', preprocessor),
-        ('clf', lgb.LGBMClassifier(n_estimators=800, learning_rate=0.04, min_child_samples=20,
-                                   verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
-                                   reg_alpha=2.5, reg_lambda=3.0, min_split_gain=0.015,
-                                   subsample=0.65, colsample_bytree=0.6, num_leaves=15, max_depth=7))
-    ])),
-    ('catboost', Pipeline([
-        ('pre', preprocessor),
-        ('clf', CatBoostClassifier(iterations=500, learning_rate=0.04, depth=6,
-                                   random_state=42, verbose=0, thread_count=4,
-                                   l2_leaf_reg=2.5, bagging_temperature=0.5,
-                                   random_strength=0.5))
-    ]))
-]
+    ('logreg', LogisticRegression(random_state=42, solver='saga', max_iter=10000, penalty='elasticnet', C=0.0372, l1_ratio=0.321)),
+    ('lgb', lgb.LGBMClassifier(n_estimators=565, learning_rate=0.0596, min_child_samples=21,
+                               verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
+                               reg_alpha=2.01, reg_lambda=2.58, min_split_gain=0.0169,
+                               subsample=0.661, colsample_bytree=0.609, num_leaves=32, max_depth=4)),
+    ('catboost', CatBoostClassifier(iterations=495, learning_rate=0.0373, depth=6,
+                                    random_state=42, verbose=0, thread_count=4,
+                                    l2_leaf_reg=2.56, bagging_temperature=1.40,
+                                    random_strength=0.90)),
+    ('gradientboost', GradientBoostingClassifier(n_estimators=400, learning_rate=0.06572929284732229,
+                                       max_depth=3, max_features='sqrt', min_impurity_decrease=0.005,
+                                       min_samples_leaf=2, min_samples_split=22,
+                                       subsample=0.7238915822865458, random_state=42)),
+    ('xgb', xgb.XGBClassifier(n_estimators=341, learning_rate=0.0324, eval_metric='logloss',
+                              verbosity=0, random_state=42, n_jobs=1,
+                              reg_alpha=1.67, reg_lambda=2.89, subsample=0.733, colsample_bytree=0.666,
+                              max_depth=7, min_child_weight=13, gamma=0.0694,
+                              device='cuda' if USE_GPU else 'cpu'))  # Use device parameter instead of tree_method
+]   
 
 stack_clf = StackingClassifier(
     estimators=stack_estimators,
-    final_estimator=LogisticRegression(random_state=42, C=0.1, penalty='l2', solver='saga', max_iter=10000),
+    final_estimator=LogisticRegression(random_state=42, solver='saga', max_iter=10000, penalty='elasticnet', C=0.0372, l1_ratio=0.321),
     cv=3,
-    n_jobs=4,
+    n_jobs=1,  # keep single-job to avoid GPU/parallel conflicts
     passthrough=False
 )
-models['stacking'] = stack_clf
+# Wrap stacking in pipeline so preprocessing is done once before stacking
+models['stacking'] = Pipeline([
+    ('pre', preprocessor),
+    ('stack', stack_clf)
+])
 
 # Voting classifier - Using TUNED base learners + NEW MODELS for diversity
+# Note: Base estimators should NOT include preprocessing - VotingClassifier handles this via pipeline wrapper
+# Note: LinearSVC wrapped in CalibratedClassifierCV to enable predict_proba for soft voting
+
 voting_estimators = [
-    ('logreg', Pipeline([
-        ('pre', preprocessor),
-        ('clf', LogisticRegression(random_state=42, solver='saga', max_iter=10000, penalty='l2', C=0.01))
-    ])),
-    ('rf', Pipeline([
-        ('pre', preprocessor),
-        ('clf', RandomForestClassifier(n_estimators=800, random_state=42, n_jobs=-1,
-                                       max_depth=25, min_samples_split=12, min_samples_leaf=1,
-                                       min_impurity_decrease=0.0005, max_features=0.3,
-                                       criterion='entropy', class_weight='balanced_subsample',
-                                       max_samples=0.8, ccp_alpha=0.0005, bootstrap=True))
-    ])),
-    ('lgb', Pipeline([
-        ('pre', preprocessor),
-        ('clf', lgb.LGBMClassifier(n_estimators=800, learning_rate=0.04, min_child_samples=20,
-                                   verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
-                                   reg_alpha=2.5, reg_lambda=3.0, min_split_gain=0.015,
-                                   subsample=0.65, colsample_bytree=0.6, num_leaves=15, max_depth=7))
-    ])),
-    ('catboost', Pipeline([
-        ('pre', preprocessor),
-        ('clf', CatBoostClassifier(iterations=500, learning_rate=0.04, depth=6,
-                                   random_state=42, verbose=0, thread_count=4,
-                                   l2_leaf_reg=2.5, bagging_temperature=0.5,
-                                   random_strength=0.5))
-    ]))
+    ('logreg', LogisticRegression(random_state=42, solver='saga', max_iter=10000, penalty='elasticnet', C=0.0372, l1_ratio=0.321)),
+    ('lgb', lgb.LGBMClassifier(n_estimators=565, learning_rate=0.0596, min_child_samples=21,
+                               verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
+                               reg_alpha=2.01, reg_lambda=2.58, min_split_gain=0.0169,
+                               subsample=0.661, colsample_bytree=0.609, num_leaves=32, max_depth=4)),
+    ('catboost', CatBoostClassifier(iterations=495, learning_rate=0.0373, depth=6,
+                                    random_state=42, verbose=0, thread_count=4,
+                                    l2_leaf_reg=2.56, bagging_temperature=1.40,
+                                    random_strength=0.90)),
+    ('gradientboost', GradientBoostingClassifier(n_estimators=400, learning_rate=0.06572929284732229,
+                                       max_depth=3, max_features='sqrt', min_impurity_decrease=0.005,
+                                       min_samples_leaf=2, min_samples_split=22,
+                                       subsample=0.7238915822865458, random_state=42)),
+    ('linearsvc', CalibratedClassifierCV(
+        LinearSVC(C=3.746401188473625, class_weight='balanced', loss='hinge',
+                  max_iter=50000, penalty='l2', random_state=42, dual=True),  # Increased max_iter to avoid convergence warnings
+        cv=3, method='sigmoid')),
+    ('xgb', xgb.XGBClassifier(n_estimators=341, learning_rate=0.0324, eval_metric='logloss',
+                              verbosity=0, random_state=42, n_jobs=1,
+                              reg_alpha=1.67, reg_lambda=2.89, subsample=0.733, colsample_bytree=0.666,
+                              max_depth=7, min_child_weight=13, gamma=0.0694,
+                              device='cuda' if USE_GPU else 'cpu'))  # Use device parameter instead of tree_method
 ]
 
-voting_clf = VotingClassifier(estimators=voting_estimators, voting='soft', n_jobs=4)
-models['voting'] = voting_clf
+voting_clf = VotingClassifier(estimators=voting_estimators, voting='soft', n_jobs=1)  # Use n_jobs=1 to avoid GPU conflicts
+# Wrap voting in pipeline so preprocessing is done once before voting
+models['voting'] = Pipeline([
+    ('pre', preprocessor),
+    ('vote', voting_clf)
+])
+
+
+# Multi-layer stacking model: 2 layers
+# Layer 1: diverse base learners
+# Layer 2: stronger learners that take Layer1 outputs as input
+layer1 = [
+    ('l1_logreg', LogisticRegression(random_state=42, solver='saga', max_iter=10000, penalty='elasticnet', C=0.0372, l1_ratio=0.321)),
+    ('l1_lgb', lgb.LGBMClassifier(n_estimators=565, learning_rate=0.0596, min_child_samples=21, verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True, reg_alpha=2.01, reg_lambda=2.58, min_split_gain=0.0169, subsample=0.661, colsample_bytree=0.609, num_leaves=32, max_depth=4)),
+    ('l1_xgb', xgb.XGBClassifier(n_estimators=341, learning_rate=0.0324, verbosity=0, random_state=42, n_jobs=4, reg_alpha=1.67, reg_lambda=2.89, subsample=0.733, colsample_bytree=0.666, max_depth=7, min_child_weight=13, gamma=0.0694))
+]
+
+layer2 = [
+    ('l2_cat', CatBoostClassifier(iterations=495, learning_rate=0.0373, depth=6, random_state=42, verbose=0, thread_count=4, l2_leaf_reg=2.56, bagging_temperature=1.40, random_strength=0.90)),
+    ('l2_rf', RandomForestClassifier(n_estimators=361, random_state=42, n_jobs=-1, max_depth=None, min_samples_split=18, min_samples_leaf=2, min_impurity_decrease=0.0011, max_features='sqrt'))
+]
+
+multilayer = MultiLayerStacking(layers=[layer1, layer2], final_estimator=LogisticRegression(random_state=42, solver='saga', max_iter=10000, penalty='elasticnet', C=0.0372, l1_ratio=0.321))
+# models['multilayer_stacking'] = Pipeline([
+#     ('pre', preprocessor),
+#     ('mls', multilayer)
+# ])
 
 # Cross-validation
 cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
 scoring = ['accuracy', 'precision', 'recall', 'f1', 'roc_auc']
 results = []
 
-print('\nEvaluating models with 5-fold cross-validation...\n')
+print('\nEvaluating models with 10-fold cross-validation...\n')
+
+# If user requested a single model, filter the models dict
+if args.model:
+    requested = args.model.strip().lower()
+    if requested not in models:
+        print(f"Error: requested model '{requested}' not found. Available models: {list(models.keys())}")
+        raise SystemExit(1)
+    # Keep only the requested model
+    models = {requested: models[requested]}
+    print(f"Evaluating single model: {requested}")
 
 # Run CV manually to show progress bars per model and per fold
 per_fold_metrics = []
@@ -633,7 +685,7 @@ for name, mdl in models.items():
         'roc_auc_mean': np.mean(aucs)
     }
     results.append(row)
-    print(f'✓ {name} done (AUC: {row["roc_auc_mean"]:.4f})')
+    print(f'✓ {name} done (accuracy_mean: {row["accuracy_mean"]:.4f})')
 
 # Save report
 df_report = pd.DataFrame(results).sort_values('roc_auc_mean', ascending=False)
@@ -700,6 +752,13 @@ print(f"\n✓ Best model: {best_name} (AUC: {best_auc:.4f})")
 best_model_path = os.path.join(MODEL_DIR, f'{best_name}_best.joblib')
 print(f"Saving best model to {best_model_path}...")
 joblib.dump(trained_models[best_name], best_model_path)
+
+# --- SAVE FEATURES FOR LATER ANALYSIS ---
+best_features_path = os.path.join(MODEL_DIR, f'{best_name}_best_features.joblib')
+print(f"Saving feature list for best model to {best_features_path}...")
+joblib.dump(features, best_features_path) # 'features' is the list of column names
+# --- END ADDITION ---
+
 print('✓ Best model saved successfully!')
 
 print('\nDone! You can now run make_submission_best.py to generate predictions.')
