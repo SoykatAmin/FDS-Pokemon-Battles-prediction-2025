@@ -303,7 +303,7 @@ models = {
     'logreg': Pipeline([
         ('pre', preprocessor),
         # TUNED: Best CV ROC-AUC: 0.8999, params from logreg_search_results.csv trial 27
-        ('clf', LogisticRegression(random_state=42, solver='saga', max_iter=10000, n_jobs=-1, penalty='elasticnet', C=0.0372, l1_ratio=0.321))
+        ('clf', LogisticRegression(random_state=42, solver='saga', max_iter=10000, n_jobs=-1, penalty='elasticnet', C=0.1, l1_ratio=0.321))
     ]),
     'lgb': Pipeline([
         ('pre', preprocessor),
@@ -685,7 +685,7 @@ for name, mdl in models.items():
         'roc_auc_mean': np.mean(aucs)
     }
     results.append(row)
-    print(f'✓ {name} done (AUC: {row["roc_auc_mean"]:.4f})')
+    print(f'✓ {name} done (accuracy_mean: {row["accuracy_mean"]:.4f})')
 
 # Save report
 df_report = pd.DataFrame(results).sort_values('roc_auc_mean', ascending=False)

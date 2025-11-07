@@ -5,24 +5,23 @@ import numpy as np
 # Simple type-effectiveness chart. Keys are attacker types; values map defender types to multipliers.
 # This is a compact chart covering the standard Pokémon types. Missing entries default to 1.0.
 TYPE_CHART = {
-    'normal': {'rock': 0.5, 'ghost': 0.0, 'steel': 0.5},
-    'fire': {'fire': 0.5, 'water': 0.5, 'grass': 2.0, 'ice': 2.0, 'bug': 2.0, 'rock': 0.5, 'dragon': 0.5, 'steel': 2.0},
+    # Smogon / Gen RBY type chart (classic Gen 1)
+    # attacker_type: { defender_type: multiplier, ... }
+    'normal': {'rock': 0.5, 'ghost': 0.0},
+    'fire': {'fire': 0.5, 'water': 0.5, 'grass': 2.0, 'ice': 2.0, 'bug': 2.0, 'rock': 0.5, 'dragon': 0.5},
     'water': {'fire': 2.0, 'water': 0.5, 'grass': 0.5, 'ground': 2.0, 'rock': 2.0, 'dragon': 0.5},
     'electric': {'water': 2.0, 'electric': 0.5, 'grass': 0.5, 'ground': 0.0, 'flying': 2.0, 'dragon': 0.5},
-    'grass': {'fire': 0.5, 'water': 2.0, 'grass': 0.5, 'ground': 2.0, 'rock': 2.0, 'flying': 0.5, 'bug': 0.5, 'dragon': 0.5, 'steel': 0.5},
-    'ice': {'fire': 0.5, 'water': 0.5, 'grass': 2.0, 'ground': 2.0, 'flying': 2.0, 'dragon': 2.0, 'steel': 0.5},
-    'fighting': {'normal': 2.0, 'ice': 2.0, 'rock': 2.0, 'dark': 2.0, 'steel': 2.0, 'poison': 0.5, 'flying': 0.5, 'psychic': 0.5, 'bug': 0.5, 'ghost': 0.0, 'fairy': 0.5},
-    'poison': {'grass': 2.0, 'fairy': 2.0, 'poison': 0.5, 'ground': 0.5, 'rock': 0.5, 'ghost': 0.5, 'steel': 0.0},
-    'ground': {'fire': 2.0, 'electric': 2.0, 'grass': 0.5, 'poison': 2.0, 'flying': 0.0, 'bug': 0.5, 'rock': 2.0, 'steel': 2.0},
-    'flying': {'electric': 0.5, 'grass': 2.0, 'fighting': 2.0, 'bug': 2.0, 'rock': 0.5, 'steel': 0.5},
-    'psychic': {'fighting': 2.0, 'poison': 2.0, 'psychic': 0.5, 'dark': 0.0, 'steel': 0.5},
-    'bug': {'fire': 0.5, 'grass': 2.0, 'fighting': 0.5, 'poison': 0.5, 'flying': 0.5, 'psychic': 2.0, 'ghost': 0.5, 'dark': 2.0, 'steel': 0.5, 'fairy': 0.5},
-    'rock': {'fire': 2.0, 'ice': 2.0, 'fighting': 0.5, 'ground': 0.5, 'flying': 2.0, 'bug': 2.0, 'steel': 0.5},
-    'ghost': {'normal': 0.0, 'psychic': 2.0, 'ghost': 2.0, 'dark': 0.5},
-    'dragon': {'dragon': 2.0, 'steel': 0.5, 'fairy': 0.0},
-    'dark': {'fighting': 0.5, 'psychic': 2.0, 'ghost': 2.0, 'dark': 0.5, 'fairy': 0.5},
-    'steel': {'fire': 0.5, 'water': 0.5, 'electric': 0.5, 'ice': 2.0, 'rock': 2.0, 'fairy': 2.0, 'steel': 0.5},
-    'fairy': {'fighting': 2.0, 'dragon': 2.0, 'dark': 2.0, 'fire': 0.5, 'poison': 0.5, 'steel': 0.5}
+    'grass': {'fire': 0.5, 'water': 2.0, 'grass': 0.5, 'ground': 2.0, 'rock': 2.0, 'flying': 0.5, 'bug': 0.5, 'poison': 0.5, 'dragon': 0.5},
+    'ice': {'fire': 0.5, 'water': 0.5, 'grass': 2.0, 'ground': 2.0, 'flying': 2.0, 'dragon': 2.0},
+    'fighting': {'normal': 2.0, 'ice': 2.0, 'rock': 2.0, 'bug': 0.5, 'poison': 0.5, 'flying': 0.5, 'psychic': 0.5, 'ghost': 0.0},
+    'poison': {'grass': 2.0, 'poison': 0.5, 'ground': 0.5, 'rock': 0.5, 'ghost': 0.5},
+    'ground': {'fire': 2.0, 'electric': 2.0, 'grass': 0.5, 'poison': 2.0, 'flying': 0.0, 'bug': 0.5, 'rock': 2.0},
+    'flying': {'electric': 0.5, 'grass': 2.0, 'fighting': 2.0, 'bug': 2.0, 'rock': 0.5},
+    'psychic': {'fighting': 2.0, 'poison': 2.0, 'psychic': 0.5, 'ghost': 0.0},
+    'bug': {'fire': 0.5, 'grass': 2.0, 'fighting': 0.5, 'poison': 0.5, 'flying': 0.5, 'psychic': 2.0, 'ghost': 0.5},
+    'rock': {'fire': 2.0, 'ice': 2.0, 'fighting': 0.5, 'ground': 0.5, 'flying': 2.0, 'bug': 2.0},
+    'ghost': {'normal': 0.0, 'psychic': 2.0, 'ghost': 2.0},
+    'dragon': {'dragon': 2.0}
 }
 
 
@@ -3330,6 +3329,402 @@ def create_simple_features(data):
         features['p1_team_chansey_golem_jynx'] = int(p1_team == low_perf_teams[1])                # 2nd worst
         features['p1_team_alakazam_chansey_golem'] = int(p1_team == low_perf_teams[2])            # 3rd worst
         features['p1_team_alakazam_gengar_starmie'] = int(p1_team == low_perf_teams[3])           # 4th worst
+        
+        # ============================================
+        # === POKEMON META SCORING SYSTEM ===
+        # ============================================
+        # Based on usage data analysis from pokemon_moves_analysis.txt
+        # Scores reflect competitive viability and usage rates
+        
+        meta_score_map = {
+            # S-Tier (Meta defining Pokemon - 90-100 points)
+            'chansey': 100,    # 9452 battles - Ultimate wall
+            'snorlax': 98,     # 9225 battles - Best mixed attacker/tank
+            'exeggutor': 95,   # 8889 battles - Top special attacker
+            'tauros': 92,      # 8510 battles - Premier physical sweeper
+            'alakazam': 90,    # 6622 battles - Elite special attacker
+            
+            # A-Tier (Core competitive Pokemon - 70-89 points)
+            'starmie': 85,     # 6417 battles - Fast special attacker/spinner
+            'jynx': 75,        # 4000 battles - Sleep inducer/special attacker
+            'gengar': 78,      # 3796 battles - Fast special attacker
+            'rhydon': 72,      # 3706 battles - Physical wall/attacker
+            'zapdos': 80,      # 3552 battles - Electric powerhouse
+            
+            # B-Tier (Viable specialist Pokemon - 50-69 points)
+            'cloyster': 65,    # 2181 battles - Explosive physical tank
+            'golem': 55,       # 1909 battles - Explosive physical tank
+            'lapras': 68,      # 1777 battles - Bulky water/ice type
+            'slowbro': 70,     # 1725 battles - Physical wall
+            'jolteon': 62,     # 1474 battles - Fast electric attacker
+            
+            # C-Tier (Niche Pokemon - 30-49 points)
+            'victreebel': 45,  # 661 battles - Sleep powder support
+            'dragonite': 40,   # 561 battles - Late game setup sweeper
+            'articuno': 35,    # 544 battles - Defensive ice type
+            'persian': 30,     # 487 battles - Fast normal type
+            
+            # D-Tier (Rarely used - 10-29 points)
+            'charizard': 20,   # 153 battles - Fire type with many weaknesses
+        }
+        
+        # Calculate P1 team meta scores
+        p1_team_details = battle.get('p1_team_details', [])
+        p1_team_meta_scores = []
+        
+        for pokemon in p1_team_details:
+            pokemon_name = pokemon.get('name', '').lower()
+            meta_score = meta_score_map.get(pokemon_name, 25)  # Default score for unknown Pokemon
+            p1_team_meta_scores.append(meta_score)
+        
+        # Team average meta score
+        features['p1_team_avg_meta_score'] = np.mean(p1_team_meta_scores) if p1_team_meta_scores else 25.0
+        
+        # Calculate remaining meta score (unfainted Pokemon by turn 30)
+        # This requires tracking which Pokemon have fainted
+        remaining_meta_score = 0
+        fainted_pokemon = set()
+        
+        # Track fainted Pokemon from battle timeline
+        timeline = battle.get('battle_timeline', [])
+        for turn_data in timeline:
+            turn_num = turn_data.get('turn', 0)
+            if turn_num > 30:  # Only consider up to turn 30
+                break
+                
+            # Check P1 Pokemon state for fainting indicators
+            p1_state = turn_data.get('p1_pokemon_state', {})
+            if p1_state:
+                # If HP percentage is 0 or status indicates fainting
+                if (p1_state.get('hp_pct', 1.0) == 0.0 or 
+                    p1_state.get('status') == 'fnt'):
+                    pokemon_name = p1_state.get('name', '').lower()
+                    if pokemon_name:
+                        fainted_pokemon.add(pokemon_name)
+        
+        # Calculate remaining meta score (team score - fainted Pokemon scores)
+        total_team_score = sum(p1_team_meta_scores)
+        fainted_score = sum(meta_score_map.get(name, 25) for name in fainted_pokemon)
+        features['p1_remaining_meta_score'] = total_team_score - fainted_score
+        
+        # Additional meta scoring features
+        features['p1_team_total_meta_score'] = total_team_score
+        features['p1_fainted_meta_score'] = fainted_score
+        features['p1_meta_score_retention_rate'] = (features['p1_remaining_meta_score'] / total_team_score) if total_team_score > 0 else 1.0
+        
+        # Team composition quality indicators
+        features['p1_has_s_tier_pokemon'] = int(any(meta_score_map.get(pokemon.get('name', '').lower(), 0) >= 90 
+                                                   for pokemon in p1_team_details))
+        features['p1_s_tier_pokemon_count'] = sum(1 for pokemon in p1_team_details 
+                                                 if meta_score_map.get(pokemon.get('name', '').lower(), 0) >= 90)
+        features['p1_top_tier_pokemon_count'] = sum(1 for pokemon in p1_team_details 
+                                                   if meta_score_map.get(pokemon.get('name', '').lower(), 0) >= 80)
+        
+        # Meta score variance (team diversity indicator)
+        if len(p1_team_meta_scores) > 1:
+            features['p1_team_meta_score_variance'] = np.var(p1_team_meta_scores)
+        else:
+            features['p1_team_meta_score_variance'] = 0.0
+        
+        # ============================================
+        # === END POKEMON META SCORING SYSTEM ===
+        # ============================================
+        
+        # ============================================
+        # === STRATEGIC MOVE CATEGORIZATION SYSTEM ===
+        # ============================================
+        """
+        Strategic Move Archetypes - Categorizing moves by competitive purpose
+        
+        Instead of treating individual moves as separate features, we group them
+        by strategic function to capture higher-level competitive concepts.
+        """
+        
+        # Define strategic move categories based on competitive purpose
+        SETUP_MOVES = [
+            'amnesia',        # Special defense boost for special sweepers
+            'swordsdance',    # Attack boost for physical sweepers  
+            'agility',        # Speed boost for faster sweeping
+            'growth',         # Attack + Special boost for mixed sweepers
+            'sharpen',        # Attack boost
+            'harden',         # Defense boost for setup
+            'withdraw',       # Defense boost
+            'barrier'         # Special defense boost
+        ]
+        
+        RECOVERY_MOVES = [
+            'recover',        # Alakazam's main recovery
+            'softboiled',     # Chansey's signature recovery
+            'rest',           # Universal recovery + status cure
+            'roost'           # Flying-type recovery (if present)
+        ]
+        
+        HIGH_PRIORITY_STATUS_MOVES = [
+            'sleeppowder',    # Sleep - most powerful status
+            'lovelykiss',     # Jynx's sleep move
+            'hypnosis',       # Gengar's sleep move
+            'thunderwave',    # Paralysis - speed control
+            'stunspore',      # Paralysis from grass types
+            'bodyslam',       # Paralysis chance + damage
+            'glare',          # Paralysis from Dunsparce/Arbok
+            'sing',           # Sleep (less accurate)
+            'toxic',          # Poison for stall strategies
+            'poisonpowder'    # Regular poison
+        ]
+        
+        GAME_CHANGING_SACRIFICE_MOVES = [
+            'explosion',      # Ultimate sacrifice for massive damage
+            'selfdestruct',   # Lesser sacrifice move
+            'destinybond'     # Gengar's revenge move
+        ]
+        
+        TRAPPING_MOVES = [
+            'wrap',           # Partial trapping
+            'bind',           # Partial trapping
+            'clamp',          # Cloyster's signature trap
+            'firespin'        # Fire-type trapping
+        ]
+        
+        DEFENSIVE_MOVES = [
+            'reflect',        # Physical defense boost
+            'lightscreen',    # Special defense boost
+            'haze',           # Stat reset
+            'mist',           # Stat protection
+            'substitute'      # Damage absorption
+        ]
+        
+        # Extract team movesets for P1 from battle timeline
+        p1_team_movesets = {}
+        
+        # Collect all moves used by each Pokemon during the battle
+        timeline = battle.get('battle_timeline', [])
+        for turn_data in timeline:
+            # Check P1 moves
+            if 'p1_move_details' in turn_data and turn_data['p1_move_details']:
+                move_details = turn_data['p1_move_details']
+                if 'name' in move_details:
+                    move_name = move_details['name'].lower()
+                    
+                    # Get the active Pokemon name
+                    if 'p1_pokemon_state' in turn_data and turn_data['p1_pokemon_state']:
+                        pokemon_name = turn_data['p1_pokemon_state'].get('name', '').lower()
+                        if pokemon_name:
+                            if pokemon_name not in p1_team_movesets:
+                                p1_team_movesets[pokemon_name] = []
+                            if move_name not in p1_team_movesets[pokemon_name]:
+                                p1_team_movesets[pokemon_name].append(move_name)
+        
+        # Strategic archetype detection
+        def has_moves_from_category(team_movesets, move_category):
+            """Check if any Pokemon on team has moves from the given category"""
+            for pokemon_moves in team_movesets.values():
+                if any(move in move_category for move in pokemon_moves):
+                    return True
+            return False
+        
+        def count_pokemon_with_moves(team_movesets, move_category):
+            """Count Pokemon that have moves from the given category"""
+            count = 0
+            for pokemon_moves in team_movesets.values():
+                if any(move in move_category for move in pokemon_moves):
+                    count += 1
+            return count
+        
+        def get_pokemon_with_moves(team_movesets, move_category):
+            """Get list of Pokemon names that have moves from category"""
+            pokemon_list = []
+            for pokemon_name, pokemon_moves in team_movesets.items():
+                if any(move in move_category for move in pokemon_moves):
+                    pokemon_list.append(pokemon_name)
+            return pokemon_list
+        
+        # Core strategic features
+        features['p1_has_setup_sweeper'] = int(has_moves_from_category(p1_team_movesets, SETUP_MOVES))
+        features['p1_recovery_users_remaining'] = count_pokemon_with_moves(p1_team_movesets, RECOVERY_MOVES)
+        features['p1_has_exploder_available'] = int(has_moves_from_category(p1_team_movesets, GAME_CHANGING_SACRIFICE_MOVES))
+        features['p1_status_threat_count'] = count_pokemon_with_moves(p1_team_movesets, HIGH_PRIORITY_STATUS_MOVES)
+        features['p1_trapping_users'] = count_pokemon_with_moves(p1_team_movesets, TRAPPING_MOVES)
+        features['p1_defensive_support_count'] = count_pokemon_with_moves(p1_team_movesets, DEFENSIVE_MOVES)
+        
+        # Advanced strategic features - Survival tracking by turn 30
+        setup_sweepers = get_pokemon_with_moves(p1_team_movesets, SETUP_MOVES)
+        recovery_users = get_pokemon_with_moves(p1_team_movesets, RECOVERY_MOVES)
+        exploders = get_pokemon_with_moves(p1_team_movesets, GAME_CHANGING_SACRIFICE_MOVES)
+        
+        # Track which strategic Pokemon are still alive at turn 30
+        features['p1_setup_sweeper_is_alive'] = 0
+        features['p1_recovery_users_alive'] = 0
+        features['p1_exploder_is_alive'] = 0
+        
+        # Check survival status using corrected fainting detection
+        for pokemon_name in setup_sweepers:
+            if pokemon_name not in fainted_pokemon:
+                features['p1_setup_sweeper_is_alive'] = 1
+                break  # Only need one alive setup sweeper
+        
+        for pokemon_name in recovery_users:
+            if pokemon_name not in fainted_pokemon:
+                features['p1_recovery_users_alive'] += 1
+        
+        for pokemon_name in exploders:
+            if pokemon_name not in fainted_pokemon:
+                features['p1_exploder_is_alive'] = 1
+                break  # Only need one alive exploder
+        
+        # Strategic team composition ratios
+        team_size = len(p1_team_details)
+        if team_size > 0:
+            features['p1_status_coverage_ratio'] = features['p1_status_threat_count'] / team_size
+            features['p1_recovery_coverage_ratio'] = features['p1_recovery_users_remaining'] / team_size
+            features['p1_defensive_coverage_ratio'] = features['p1_defensive_support_count'] / team_size
+        else:
+            features['p1_status_coverage_ratio'] = 0.0
+            features['p1_recovery_coverage_ratio'] = 0.0
+            features['p1_defensive_coverage_ratio'] = 0.0
+        
+        # Strategic win condition indicators
+        features['p1_has_stall_setup'] = int(
+            features['p1_recovery_users_remaining'] >= 2 and 
+            features['p1_status_threat_count'] >= 2
+        )
+        features['p1_has_setup_sweep_potential'] = int(
+            features['p1_has_setup_sweeper'] and 
+            features['p1_setup_sweeper_is_alive']
+        )
+        features['p1_has_explosive_endgame'] = int(
+            features['p1_has_exploder_available'] and 
+            features['p1_exploder_is_alive']
+        )
+        
+        # ============================================
+        # === COMEBACK POTENTIAL SCORING SYSTEM ===
+        # ============================================
+        """
+        Comeback Potential Score - A comprehensive indicator of comeback ability
+        
+        This feature identifies when a player who is behind can still win through
+        specific strategic advantages that create comeback potential.
+        """
+        
+        # Extract P2 strategic move data for comparison
+        p2_team_movesets = {}
+        p2_team_details = battle.get('p2_team_details', [])
+        
+        # For P2, we need to infer team from battle timeline (since we only have P2 lead)
+        # Collect all P2 Pokemon observed during battle
+        p2_pokemon_seen = set()
+        for turn_data in timeline:
+            if 'p2_pokemon_state' in turn_data and turn_data['p2_pokemon_state']:
+                pokemon_name = turn_data['p2_pokemon_state'].get('name', '').lower()
+                if pokemon_name:
+                    p2_pokemon_seen.add(pokemon_name)
+                    
+            # Collect P2 moves used
+            if 'p2_move_details' in turn_data and turn_data['p2_move_details']:
+                move_details = turn_data['p2_move_details']
+                if 'name' in move_details:
+                    move_name = move_details['name'].lower()
+                    
+                    if 'p2_pokemon_state' in turn_data and turn_data['p2_pokemon_state']:
+                        pokemon_name = turn_data['p2_pokemon_state'].get('name', '').lower()
+                        if pokemon_name:
+                            if pokemon_name not in p2_team_movesets:
+                                p2_team_movesets[pokemon_name] = []
+                            if move_name not in p2_team_movesets[pokemon_name]:
+                                p2_team_movesets[pokemon_name].append(move_name)
+        
+        # Track P2 fainted Pokemon (same logic as P1)
+        p2_fainted_pokemon = set()
+        for turn_data in timeline:
+            turn_num = turn_data.get('turn', 0)
+            if turn_num > 30:
+                break
+                
+            p2_state = turn_data.get('p2_pokemon_state', {})
+            if p2_state:
+                if (p2_state.get('hp_pct', 1.0) == 0.0 or 
+                    p2_state.get('status') == 'fnt'):
+                    pokemon_name = p2_state.get('name', '').lower()
+                    if pokemon_name:
+                        p2_fainted_pokemon.add(pokemon_name)
+        
+        # Calculate P2 strategic features for comparison
+        p2_setup_sweepers = get_pokemon_with_moves(p2_team_movesets, SETUP_MOVES)
+        p2_exploders = get_pokemon_with_moves(p2_team_movesets, GAME_CHANGING_SACRIFICE_MOVES)
+        
+        # P2 strategic survival tracking
+        p2_setup_sweeper_is_alive = 0
+        p2_exploder_is_alive = 0
+        
+        for pokemon_name in p2_setup_sweepers:
+            if pokemon_name not in p2_fainted_pokemon:
+                p2_setup_sweeper_is_alive = 1
+                break
+                
+        for pokemon_name in p2_exploders:
+            if pokemon_name not in p2_fainted_pokemon:
+                p2_exploder_is_alive = 1
+                break
+        
+        # Speed advantage calculation (late game advantage)
+        # Use existing speed features if available, otherwise calculate basic speed advantage
+        p1_late_game_speed_advantage = 0
+        if 'base_spe_diff' in features and features['base_spe_diff'] > 0:
+            p1_late_game_speed_advantage = 1
+        elif 'team_speed_advantage' in features and features['team_speed_advantage'] > 0:
+            p1_late_game_speed_advantage = 1
+        
+        # Calculate the Comeback Potential Score
+        comeback_score = 0
+        
+        # Core comeback mechanisms (weighted by importance)
+        comeback_score += features['p1_setup_sweeper_is_alive'] * 3    # Setup sweeper alive (highest value)
+        comeback_score += features['p1_exploder_is_alive'] * 2         # Exploder available (sacrifice play)
+        comeback_score += p1_late_game_speed_advantage * 1             # Speed advantage (tempo control)
+        
+        # Subtract opponent's comeback threats (defensive scoring)
+        comeback_score -= p2_setup_sweeper_is_alive * 3               # Opponent setup sweeper reduces our comeback potential
+        comeback_score -= p2_exploder_is_alive * 1                    # Opponent exploder (less threatening to us)
+        
+        # Additional comeback factors (smaller weights)
+        comeback_score += (features['p1_recovery_users_alive'] >= 2) * 1  # Multiple recovery users alive
+        comeback_score += features['p1_has_stall_setup'] * 1          # Stall setup potential
+        comeback_score -= (len(p2_fainted_pokemon) == 0) * 1          # Opponent hasn't lost anyone (harder comeback)
+        
+        features['p1_comeback_potential_score'] = comeback_score
+        
+        # Additional contextual comeback features
+        # Fainted count difference (negative means P1 is behind)
+        p1_fainted_count = len(fainted_pokemon)
+        p2_fainted_count = len(p2_fainted_pokemon)
+        fainted_count_diff = p1_fainted_count - p2_fainted_count
+        
+        # Comeback necessity indicator (P1 is behind in fainted count)
+        features['p1_needs_comeback'] = int(fainted_count_diff > 0)
+        
+        # Comeback potential when behind (high-value indicator)
+        features['p1_comeback_when_behind'] = 0
+        if fainted_count_diff > 0:  # P1 is behind
+            features['p1_comeback_when_behind'] = max(0, comeback_score)  # Only positive comeback score matters when behind
+        
+        # Strategic disadvantage score (inverse of comeback potential)
+        features['p1_strategic_disadvantage'] = max(0, -comeback_score)
+        
+        # Meta scoring interaction with comeback potential
+        if 'p1_remaining_meta_score' in features and 'p1_fainted_meta_score' in features:
+            # When behind but with high remaining meta score + comeback tools = powerful combination
+            meta_comeback_interaction = (features['p1_remaining_meta_score'] / 100.0) * max(0, comeback_score)
+            features['p1_meta_comeback_interaction'] = meta_comeback_interaction
+        else:
+            features['p1_meta_comeback_interaction'] = 0
+        
+        # ============================================
+        # === END COMEBACK POTENTIAL SCORING ===
+        # ============================================
+        
+        # ============================================
+        # === END STRATEGIC MOVE CATEGORIZATION ===
+        # ============================================
         
         # ============================================
         # === END POKEMON IDENTITY FEATURES ===
