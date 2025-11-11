@@ -295,8 +295,6 @@ class CaruanaEnsemble:
 
 # Use MultiLayerStacking implementation from separate module to avoid
 # heavy import-time behavior when importing this training module.
-from multilayer_stacking import MultiLayerStacking
-
 
 # Define models with TUNED hyperparameters from RandomizedSearchCV
 models = {
@@ -457,7 +455,7 @@ layer2 = [
     ('l2_rf', RandomForestClassifier(n_estimators=361, random_state=42, n_jobs=-1, max_depth=None, min_samples_split=18, min_samples_leaf=2, min_impurity_decrease=0.0011, max_features='sqrt'))
 ]
 
-multilayer = MultiLayerStacking(layers=[layer1, layer2], final_estimator=LogisticRegression(random_state=42, solver='saga', max_iter=10000, penalty='elasticnet', C=0.0372, l1_ratio=0.321))
+#multilayer = MultiLayerStacking(layers=[layer1, layer2], final_estimator=LogisticRegression(random_state=42, solver='saga', max_iter=10000, penalty='elasticnet', C=0.0372, l1_ratio=0.321))
 # models['multilayer_stacking'] = Pipeline([
 #     ('pre', preprocessor),
 #     ('mls', multilayer)
