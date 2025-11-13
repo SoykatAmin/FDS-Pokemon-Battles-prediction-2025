@@ -61,14 +61,12 @@ def get_param_distributions(classifier_name='catboost'):
             'clf__l2_leaf_reg': uniform(1.0, 9.0),  # 1.0-10.0
             
             # Regularization - continuous distributions for smooth exploration
-            'clf__reg_alpha': uniform(0.0, 5.0),  # 0.0-5.0
             'clf__random_strength': uniform(0.0, 10.0),  # 0.0-10.0
             'clf__bagging_temperature': uniform(0.0, 1.0),  # 0.0-1.0
             
             # Sampling - continuous for fine-tuning
             'clf__subsample': uniform(0.6, 0.4),  # 0.6-1.0
             'clf__colsample_bylevel': uniform(0.6, 0.4),  # 0.6-1.0
-            'clf__rsm': uniform(0.6, 0.4),  # Random subspace method: 0.6-1.0
             
             # Advanced options specific to CatBoost
             'clf__border_count': randint(32, 256),  # 32-255

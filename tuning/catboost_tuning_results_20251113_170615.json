@@ -1,0 +1,79 @@
+{
+  "experiment_info": {
+    "timestamp": "2025-11-13T17:06:15.143346",
+    "classifier": "catboost",
+    "dataset_size": 10000,
+    "feature_count": 129,
+    "training_time_seconds": 1519.6635212898254,
+    "n_iter_searched": 120,
+    "cv_folds": 5
+  },
+  "class_distribution": {
+    "class_distribution": {
+      "0": 5000,
+      "1": 5000
+    },
+    "imbalance_ratio": 1.0,
+    "is_imbalanced": false
+  },
+  "best_performance": {
+    "best_score": 0.9190593999999999,
+    "best_params": {
+      "clf__bagging_temperature": 0.45606998421703593,
+      "clf__bootstrap_type": "MVS",
+      "clf__border_count": 221,
+      "clf__colsample_bylevel": 0.6798695128633439,
+      "clf__depth": 10,
+      "clf__feature_border_type": "Uniform",
+      "clf__grow_policy": "Lossguide",
+      "clf__iterations": 1146,
+      "clf__l2_leaf_reg": 2.5347171131856236,
+      "clf__leaf_estimation_method": "Newton",
+      "clf__learning_rate": 0.013846838736361293,
+      "clf__max_leaves": 40,
+      "clf__min_data_in_leaf": 14,
+      "clf__random_strength": 8.08397348116461,
+      "clf__score_function": "Cosine",
+      "clf__subsample": 0.6063865008880857
+    }
+  },
+  "score_statistics": {
+    "mean": NaN,
+    "std": NaN,
+    "min": NaN,
+    "max": NaN
+  },
+  "catboost_insights": {
+    "model_complexity": {
+      "iterations": 1146,
+      "max_depth": 10,
+      "l2_leaf_reg": 2.5347171131856236,
+      "min_data_in_leaf": 14,
+      "max_leaves": 40,
+      "complexity_score": 11.46
+    },
+    "regularization": {
+      "reg_alpha": 0.0,
+      "random_strength": 8.08397348116461,
+      "bagging_temperature": 0.45606998421703593,
+      "border_count": 221,
+      "total_strength": 10.618690594350234
+    },
+    "sampling": {
+      "row_sampling": 0.6063865008880857,
+      "feature_sampling_bylevel": 0.6798695128633439,
+      "random_subspace_method": 1.0,
+      "bootstrap_type": "MVS",
+      "grow_policy": "Lossguide"
+    },
+    "advanced_features": {
+      "feature_border_type": "Uniform",
+      "leaf_estimation_method": "Newton",
+      "score_function": "Cosine"
+    },
+    "learning": {
+      "learning_rate": 0.013846838736361293,
+      "total_iterations": 1146
+    }
+  }
+}
