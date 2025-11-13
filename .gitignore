@@ -13,7 +13,6 @@ submission.csv
 competition_announcement.pdf
 starter-notebook.ipynb
 dataset/
-tuning/
 submission*.csv
 catboost_info/
 eval.txt

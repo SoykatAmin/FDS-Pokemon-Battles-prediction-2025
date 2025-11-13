@@ -1,0 +1,60 @@
+{
+  "experiment_info": {
+    "timestamp": "2025-11-13T16:23:25.690190",
+    "classifier": "linearsvc",
+    "dataset_size": 10000,
+    "feature_count": 129,
+    "training_time_seconds": 764.6374001502991,
+    "n_iter_searched": 100,
+    "cv_folds": 5
+  },
+  "class_distribution": {
+    "class_distribution": {
+      "0": 5000,
+      "1": 5000
+    },
+    "imbalance_ratio": 1.0,
+    "is_imbalanced": false
+  },
+  "best_performance": {
+    "best_score": 0.9208931999999999,
+    "best_params": {
+      "clf__C": 0.04224213450579386,
+      "clf__class_weight": null,
+      "clf__dual": "auto",
+      "clf__fit_intercept": false,
+      "clf__intercept_scaling": 0.8543837580317152,
+      "clf__loss": "squared_hinge",
+      "clf__max_iter": 2000,
+      "clf__penalty": "l1",
+      "clf__tol": 0.0007996096625957172
+    }
+  },
+  "score_statistics": {
+    "mean": NaN,
+    "std": NaN,
+    "min": NaN,
+    "max": NaN
+  },
+  "linearsvc_insights": {
+    "regularization": {
+      "C": 0.04224213450579386,
+      "regularization_strength": 23.67304615875511,
+      "penalty": "l1",
+      "loss_function": "squared_hinge",
+      "tolerance": 0.0007996096625957172,
+      "max_iterations": 2000
+    },
+    "model_configuration": {
+      "dual_formulation": "auto",
+      "intercept_scaling": 0.8543837580317152,
+      "fit_intercept": false,
+      "class_weight": null
+    },
+    "characteristics": {
+      "regularization_category": "strong",
+      "feature_selection": "sparse",
+      "loss_type": "differentiable_svm"
+    }
+  }
+}
