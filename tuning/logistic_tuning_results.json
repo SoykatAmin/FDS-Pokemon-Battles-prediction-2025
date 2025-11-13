@@ -1,0 +1,44 @@
+{
+  "experiment_info": {
+    "timestamp": "2025-11-13T00:00:00",
+    "classifier": "logistic",
+    "dataset_size": null,
+    "feature_count": null,
+    "training_time_seconds": 893.37,
+    "n_iter_searched": null,
+    "cv_folds": 5
+  },
+  "class_distribution": {
+    "class_distribution": {},
+    "imbalance_ratio": null,
+    "is_imbalanced": null
+  },
+  "best_performance": {
+    "best_score": 0.920744,
+    "best_params": {
+      "clf__penalty": "elasticnet",
+      "clf__l1_ratio": 0.30000000000000004,
+      "clf__class_weight": null,
+      "clf__C": 0.11242100350620862
+    }
+  },
+  "score_statistics": {
+    "mean": 0.889912,
+    "std": 0.098922,
+    "min": 0.500000,
+    "max": 0.920744
+  },
+  "notes": {
+    "manually_created": true,
+    "reason": "JSON serialization error in script",
+    "date_created": "2025-11-13",
+    "key_results": {
+      "best_roc_auc": 0.920744,
+      "optimal_penalty": "elasticnet",
+      "optimal_l1_ratio": 0.3,
+      "optimal_c": 0.11242100350620862,
+      "class_weight": "None (unbalanced)",
+      "training_time_minutes": 14.89
+    }
+  }
+}

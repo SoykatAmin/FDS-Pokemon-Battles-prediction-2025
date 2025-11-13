@@ -110,6 +110,77 @@ def load_tuning_params(model_name='logistic'):
                         print(f"Parameters: {lgb_params}")
                         return lgb_params
                         
+                    elif model_name in ['xgb', 'xgboost']:
+                        # Extract XGBoost parameters and remove clf__ prefix
+                        xgb_params = {}
+                        for key, value in params.items():
+                            if key.startswith('clf__'):
+                                param_name = key.replace('clf__', '')
+                                xgb_params[param_name] = value
+                        
+                        # Set default values for required parameters
+                        xgb_params.setdefault('random_state', 42)
+                        xgb_params.setdefault('eval_metric', 'logloss')
+                        xgb_params.setdefault('verbosity', 0)
+                        xgb_params.setdefault('n_jobs', 4)
+                        xgb_params.setdefault('device', 'cuda' if USE_GPU else 'cpu')
+                        
+                        print(f"✅ Loaded {model_name} parameters from {tuning_file}")
+                        print(f"Parameters: {xgb_params}")
+                        return xgb_params
+                        
+                    elif model_name in ['catboost', 'catboostclassifier']:
+                        # Extract CatBoost parameters and remove clf__ prefix
+                        cat_params = {}
+                        for key, value in params.items():
+                            if key.startswith('clf__'):
+                                param_name = key.replace('clf__', '')
+                                cat_params[param_name] = value
+                        
+                        # Set default values for required parameters
+                        cat_params.setdefault('random_state', 42)
+                        cat_params.setdefault('verbose', 0)
+                        cat_params.setdefault('thread_count', 4)
+                        
+                        print(f"✅ Loaded {model_name} parameters from {tuning_file}")
+                        print(f"Parameters: {cat_params}")
+                        return cat_params
+                        
+                    elif model_name in ['gradientboosting', 'gradientboostingclassifier', 'gradientboost']:
+                        # Extract GradientBoosting parameters and remove clf__ prefix
+                        gb_params = {}
+                        for key, value in params.items():
+                            if key.startswith('clf__'):
+                                param_name = key.replace('clf__', '')
+                                gb_params[param_name] = value
+                        
+                        # Set default values for required parameters
+                        gb_params.setdefault('random_state', 42)
+                        
+                        print(f"✅ Loaded {model_name} parameters from {tuning_file}")
+                        print(f"Parameters: {gb_params}")
+                        return gb_params
+                        
+                    elif model_name in ['linearsvc', 'svm_linear']:
+                        # Extract LinearSVC parameters and remove clf__ prefix
+                        svm_params = {}
+                        for key, value in params.items():
+                            if key.startswith('clf__'):
+                                param_name = key.replace('clf__', '')
+                                svm_params[param_name] = value
+                        
+                        # Set default values for required parameters
+                        svm_params.setdefault('random_state', 42)
+                        svm_params.setdefault('max_iter', 10000)
+                        
+                        # Handle None values properly
+                        if svm_params.get('class_weight') is None:
+                            svm_params['class_weight'] = None
+                            
+                        print(f"✅ Loaded {model_name} parameters from {tuning_file}")
+                        print(f"Parameters: {svm_params}")
+                        return svm_params
+                        
             except Exception as e:
                 print(f"Warning: Could not load parameters from {tuning_file}: {e}")
                 continue
@@ -136,6 +207,40 @@ def load_tuning_params(model_name='logistic'):
             'learning_rate': 0.05,
             'num_leaves': 31,
             'max_depth': -1
+        }
+    elif model_name in ['xgb', 'xgboost']:
+        return {
+            'random_state': 42,
+            'eval_metric': 'logloss',
+            'verbosity': 0,
+            'n_jobs': 4,
+            'n_estimators': 1000,
+            'learning_rate': 0.05,
+            'max_depth': 6,
+            'device': 'cuda' if USE_GPU else 'cpu'
+        }
+    elif model_name in ['catboost', 'catboostclassifier']:
+        return {
+            'random_state': 42,
+            'verbose': 0,
+            'thread_count': 4,
+            'iterations': 1000,
+            'learning_rate': 0.05,
+            'depth': 6
+        }
+    elif model_name in ['gradientboosting', 'gradientboostingclassifier', 'gradientboost']:
+        return {
+            'random_state': 42,
+            'n_estimators': 100,
+            'learning_rate': 0.1,
+            'max_depth': 3
+        }
+    elif model_name in ['linearsvc', 'svm_linear']:
+        return {
+            'random_state': 42,
+            'max_iter': 10000,
+            'C': 1.0,
+            'dual': 'auto'
         }
     return {}
 os.makedirs(MODEL_DIR, exist_ok=True)
@@ -392,6 +497,10 @@ from multilayer_stacking import MultiLayerStacking
 # Load tuned parameters dynamically
 logreg_params = load_tuning_params('logistic')
 lgb_params = load_tuning_params('lgb')
+xgb_params = load_tuning_params('xgb')
+catboost_params = load_tuning_params('catboost')
+gradientboosting_params = load_tuning_params('gradientboosting')
+linearsvc_params = load_tuning_params('linearsvc')
 
 models = {
     'logreg': Pipeline([
@@ -406,40 +515,28 @@ models = {
     ])
 }
 
-# Add XGBoost - TUNED parameters (Best CV score: 0.8893 from xgb_search_results.csv trial 21)
+# Add XGBoost - TUNED parameters loaded dynamically
 models['xgb'] = Pipeline([
     ('pre', preprocessor),
-    ('clf', xgb.XGBClassifier(n_estimators=341, learning_rate=0.0324, eval_metric='logloss',
-                              verbosity=0, random_state=42, n_jobs=4,
-                              reg_alpha=1.67, reg_lambda=2.89, subsample=0.733, colsample_bytree=0.666,
-                              max_depth=7, min_child_weight=13, gamma=0.0694,
-                              device='cuda' if USE_GPU else 'cpu'))
+    ('clf', xgb.XGBClassifier(**xgb_params))
 ])
 
-# Add CatBoost - TUNED parameters (Best CV score: 0.8930 from cat_search_results.csv trial 24)
+# Add CatBoost - TUNED parameters loaded dynamically
 models['catboost'] = Pipeline([
     ('pre', preprocessor),
-    ('clf', CatBoostClassifier(iterations=495, learning_rate=0.0373, depth=6,
-                               random_state=42, verbose=0, thread_count=4,
-                               l2_leaf_reg=2.56, bagging_temperature=1.40,
-                               random_strength=0.90))
+    ('clf', CatBoostClassifier(**catboost_params))
 ])
 
-# Add NEW MODELS for diversity (tuned with tune_new_models.py)
-# GradientBoosting - TUNED parameters (Best CV score: 0.8306)
+# Add GradientBoosting - TUNED parameters loaded dynamically
 models['gradientboost'] = Pipeline([
     ('pre', preprocessor),
-    ('clf', GradientBoostingClassifier(n_estimators=400, learning_rate=0.06572929284732229,
-                                       max_depth=3, max_features='sqrt', min_impurity_decrease=0.005,
-                                       min_samples_leaf=2, min_samples_split=22,
-                                       subsample=0.7238915822865458, random_state=42))
+    ('clf', GradientBoostingClassifier(**gradientboosting_params))
 ])
 
-# LinearSVC - TUNED parameters (Best CV score: 0.8257)
+# Add LinearSVC - TUNED parameters loaded dynamically
 models['linearsvc'] = Pipeline([
     ('pre', preprocessor),
-    ('clf', LinearSVC(C=3.746401188473625, class_weight='balanced', loss='hinge',
-                      max_iter=50000, penalty='l2', random_state=42, dual=True))  # Increased max_iter to avoid convergence warnings
+    ('clf', LinearSVC(**linearsvc_params))
 ])
 
 # ExtraTrees - TUNED parameters (Best CV score: 0.8192)
@@ -466,19 +563,9 @@ models['linearsvc'] = Pipeline([
 stack_estimators = [
     ('logreg', LogisticRegression(**{k: v for k, v in logreg_params.items() if k != 'n_jobs'})),  # Remove n_jobs for base estimators
     ('lgb', lgb.LGBMClassifier(**{k: v for k, v in lgb_params.items() if k != 'n_jobs'})),  # Remove n_jobs for base estimators
-    ('catboost', CatBoostClassifier(iterations=495, learning_rate=0.0373, depth=6,
-                                    random_state=42, verbose=0, thread_count=4,
-                                    l2_leaf_reg=2.56, bagging_temperature=1.40,
-                                    random_strength=0.90)),
-    ('gradientboost', GradientBoostingClassifier(n_estimators=400, learning_rate=0.06572929284732229,
-                                       max_depth=3, max_features='sqrt', min_impurity_decrease=0.005,
-                                       min_samples_leaf=2, min_samples_split=22,
-                                       subsample=0.7238915822865458, random_state=42)),
-    ('xgb', xgb.XGBClassifier(n_estimators=341, learning_rate=0.0324, eval_metric='logloss',
-                              verbosity=0, random_state=42, n_jobs=1,
-                              reg_alpha=1.67, reg_lambda=2.89, subsample=0.733, colsample_bytree=0.666,
-                              max_depth=7, min_child_weight=13, gamma=0.0694,
-                              device='cuda' if USE_GPU else 'cpu'))  # Use device parameter instead of tree_method
+    ('catboost', CatBoostClassifier(**{k: v for k, v in catboost_params.items() if k not in ['thread_count', 'verbose']})),
+    ('gradientboost', GradientBoostingClassifier(**gradientboosting_params)),
+    ('xgb', xgb.XGBClassifier(**{k: v for k, v in xgb_params.items() if k not in ['n_jobs', 'device']}))
 ]   
 
 stack_clf = StackingClassifier(
@@ -501,23 +588,12 @@ models['stacking'] = Pipeline([
 voting_estimators = [
     ('logreg', LogisticRegression(**{k: v for k, v in logreg_params.items() if k != 'n_jobs'})),  # Remove n_jobs for base estimators
     ('lgb', lgb.LGBMClassifier(**{k: v for k, v in lgb_params.items() if k != 'n_jobs'})),  # Remove n_jobs for base estimators
-    ('catboost', CatBoostClassifier(iterations=495, learning_rate=0.0373, depth=6,
-                                    random_state=42, verbose=0, thread_count=4,
-                                    l2_leaf_reg=2.56, bagging_temperature=1.40,
-                                    random_strength=0.90)),
-    ('gradientboost', GradientBoostingClassifier(n_estimators=400, learning_rate=0.06572929284732229,
-                                       max_depth=3, max_features='sqrt', min_impurity_decrease=0.005,
-                                       min_samples_leaf=2, min_samples_split=22,
-                                       subsample=0.7238915822865458, random_state=42)),
+    ('catboost', CatBoostClassifier(**{k: v for k, v in catboost_params.items() if k not in ['thread_count', 'verbose']})),
+    ('gradientboost', GradientBoostingClassifier(**gradientboosting_params)),
     ('linearsvc', CalibratedClassifierCV(
-        LinearSVC(C=3.746401188473625, class_weight='balanced', loss='hinge',
-                  max_iter=50000, penalty='l2', random_state=42, dual=True),  # Increased max_iter to avoid convergence warnings
+        LinearSVC(**{k: v for k, v in linearsvc_params.items() if k != 'max_iter'}),
         cv=3, method='sigmoid')),
-    ('xgb', xgb.XGBClassifier(n_estimators=341, learning_rate=0.0324, eval_metric='logloss',
-                              verbosity=0, random_state=42, n_jobs=1,
-                              reg_alpha=1.67, reg_lambda=2.89, subsample=0.733, colsample_bytree=0.666,
-                              max_depth=7, min_child_weight=13, gamma=0.0694,
-                              device='cuda' if USE_GPU else 'cpu'))  # Use device parameter instead of tree_method
+    ('xgb', xgb.XGBClassifier(**{k: v for k, v in xgb_params.items() if k not in ['n_jobs', 'device']}))
 ]
 
 voting_clf = VotingClassifier(estimators=voting_estimators, voting='soft', n_jobs=1)  # Use n_jobs=1 to avoid GPU conflicts
@@ -534,11 +610,11 @@ models['voting'] = Pipeline([
 layer1 = [
     ('l1_logreg', LogisticRegression(**{k: v for k, v in logreg_params.items() if k != 'n_jobs'})),  # Remove n_jobs for base estimators
     ('l1_lgb', lgb.LGBMClassifier(**{k: v for k, v in lgb_params.items() if k != 'n_jobs'})),  # Remove n_jobs for base estimators
-    ('l1_xgb', xgb.XGBClassifier(n_estimators=341, learning_rate=0.0324, verbosity=0, random_state=42, n_jobs=4, reg_alpha=1.67, reg_lambda=2.89, subsample=0.733, colsample_bytree=0.666, max_depth=7, min_child_weight=13, gamma=0.0694))
+    ('l1_xgb', xgb.XGBClassifier(**{k: v for k, v in xgb_params.items() if k not in ['n_jobs', 'device', 'verbosity']}))
 ]
 
 layer2 = [
-    ('l2_cat', CatBoostClassifier(iterations=495, learning_rate=0.0373, depth=6, random_state=42, verbose=0, thread_count=4, l2_leaf_reg=2.56, bagging_temperature=1.40, random_strength=0.90)),
+    ('l2_cat', CatBoostClassifier(**{k: v for k, v in catboost_params.items() if k not in ['thread_count', 'verbose']})),
     ('l2_rf', RandomForestClassifier(n_estimators=361, random_state=42, n_jobs=-1, max_depth=None, min_samples_split=18, min_samples_leaf=2, min_impurity_decrease=0.0011, max_features='sqrt'))
 ]
 
