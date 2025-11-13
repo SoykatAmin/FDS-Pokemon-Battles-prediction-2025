@@ -2,36 +2,93 @@ import pandas as pd
 from tqdm import tqdm
 import numpy as np
 
-# Simple type-effectiveness chart. Keys are attacker types; values map defender types to multipliers.
-# This is a compact chart covering the standard Pokémon types. Missing entries default to 1.0.
+# Enhanced type-effectiveness chart covering all modern Pokémon types
 TYPE_CHART = {
-    # Smogon / Gen RBY type chart (classic Gen 1)
-    # attacker_type: { defender_type: multiplier, ... }
-    'normal': {'rock': 0.5, 'ghost': 0.0},
-    'fire': {'fire': 0.5, 'water': 0.5, 'grass': 2.0, 'ice': 2.0, 'bug': 2.0, 'rock': 0.5, 'dragon': 0.5},
+    # Enhanced chart with all types including newer generations
+    'normal': {'rock': 0.5, 'ghost': 0.0, 'steel': 0.5},
+    'fire': {'fire': 0.5, 'water': 0.5, 'grass': 2.0, 'ice': 2.0, 'bug': 2.0, 'rock': 0.5, 'dragon': 0.5, 'steel': 2.0},
     'water': {'fire': 2.0, 'water': 0.5, 'grass': 0.5, 'ground': 2.0, 'rock': 2.0, 'dragon': 0.5},
     'electric': {'water': 2.0, 'electric': 0.5, 'grass': 0.5, 'ground': 0.0, 'flying': 2.0, 'dragon': 0.5},
-    'grass': {'fire': 0.5, 'water': 2.0, 'grass': 0.5, 'ground': 2.0, 'rock': 2.0, 'flying': 0.5, 'bug': 0.5, 'poison': 0.5, 'dragon': 0.5},
-    'ice': {'fire': 0.5, 'water': 0.5, 'grass': 2.0, 'ground': 2.0, 'flying': 2.0, 'dragon': 2.0},
-    'fighting': {'normal': 2.0, 'ice': 2.0, 'rock': 2.0, 'bug': 0.5, 'poison': 0.5, 'flying': 0.5, 'psychic': 0.5, 'ghost': 0.0},
-    'poison': {'grass': 2.0, 'poison': 0.5, 'ground': 0.5, 'rock': 0.5, 'ghost': 0.5},
-    'ground': {'fire': 2.0, 'electric': 2.0, 'grass': 0.5, 'poison': 2.0, 'flying': 0.0, 'bug': 0.5, 'rock': 2.0},
-    'flying': {'electric': 0.5, 'grass': 2.0, 'fighting': 2.0, 'bug': 2.0, 'rock': 0.5},
-    'psychic': {'fighting': 2.0, 'poison': 2.0, 'psychic': 0.5, 'ghost': 0.0},
-    'bug': {'fire': 0.5, 'grass': 2.0, 'fighting': 0.5, 'poison': 0.5, 'flying': 0.5, 'psychic': 2.0, 'ghost': 0.5},
-    'rock': {'fire': 2.0, 'ice': 2.0, 'fighting': 0.5, 'ground': 0.5, 'flying': 2.0, 'bug': 2.0},
-    'ghost': {'normal': 0.0, 'psychic': 2.0, 'ghost': 2.0},
-    'dragon': {'dragon': 2.0}
+    'grass': {'fire': 0.5, 'water': 2.0, 'grass': 0.5, 'ground': 2.0, 'rock': 2.0, 'flying': 0.5, 'bug': 0.5, 'poison': 0.5, 'dragon': 0.5, 'steel': 0.5},
+    'ice': {'fire': 0.5, 'water': 0.5, 'grass': 2.0, 'ground': 2.0, 'flying': 2.0, 'dragon': 2.0, 'steel': 0.5},
+    'fighting': {'normal': 2.0, 'ice': 2.0, 'rock': 2.0, 'dark': 2.0, 'steel': 2.0, 'poison': 0.5, 'flying': 0.5, 'psychic': 0.5, 'bug': 0.5, 'fairy': 0.5, 'ghost': 0.0},
+    'poison': {'grass': 2.0, 'fairy': 2.0, 'poison': 0.5, 'ground': 0.5, 'rock': 0.5, 'ghost': 0.5, 'steel': 0.0},
+    'ground': {'fire': 2.0, 'electric': 2.0, 'poison': 2.0, 'rock': 2.0, 'steel': 2.0, 'grass': 0.5, 'bug': 0.5, 'flying': 0.0},
+    'flying': {'grass': 2.0, 'fighting': 2.0, 'bug': 2.0, 'electric': 0.5, 'rock': 0.5, 'steel': 0.5},
+    'psychic': {'fighting': 2.0, 'poison': 2.0, 'psychic': 0.5, 'steel': 0.5, 'dark': 0.0},
+    'bug': {'grass': 2.0, 'psychic': 2.0, 'dark': 2.0, 'fire': 0.5, 'fighting': 0.5, 'poison': 0.5, 'flying': 0.5, 'ghost': 0.5, 'steel': 0.5, 'fairy': 0.5},
+    'rock': {'fire': 2.0, 'ice': 2.0, 'flying': 2.0, 'bug': 2.0, 'fighting': 0.5, 'ground': 0.5, 'steel': 0.5},
+    'ghost': {'psychic': 2.0, 'ghost': 2.0, 'dark': 0.5, 'normal': 0.0},
+    'dragon': {'dragon': 2.0, 'steel': 0.5, 'fairy': 0.0},
+    'dark': {'psychic': 2.0, 'ghost': 2.0, 'fighting': 0.5, 'dark': 0.5, 'fairy': 0.5},
+    'steel': {'ice': 2.0, 'rock': 2.0, 'fairy': 2.0, 'fire': 0.5, 'water': 0.5, 'electric': 0.5, 'steel': 0.5},
+    'fairy': {'fighting': 2.0, 'dragon': 2.0, 'dark': 2.0, 'fire': 0.5, 'poison': 0.5, 'steel': 0.5},
 }
+
+# Utility functions for safe operations
+def _safe_lower(x):
+    """Safe string lowercasing."""
+    return (x or '').lower()
+
+def _get_num(x, default=0.0):
+    """Safe float conversion."""
+    try:
+        if x is None:
+            return float(default)
+        return float(x)
+    except (TypeError, ValueError):
+        return float(default)
 
 
 def type_multiplier(attacker_type: str, defender_type: str) -> float:
     """Return multiplier for attacker_type attacking defender_type (fallback 1.0)."""
     if not attacker_type or not defender_type:
         return 1.0
-    attacker_type = attacker_type.lower()
-    defender_type = defender_type.lower()
+    attacker_type = _safe_lower(attacker_type)
+    defender_type = _safe_lower(defender_type)
     return TYPE_CHART.get(attacker_type, {}).get(defender_type, 1.0)
+
+def type_multiplier_multi(attacking_types, defending_types):
+    """Calculate type effectiveness with multiple attacking and defending types."""
+    mult = 1.0
+    for atk in attacking_types or []:
+        atk = _safe_lower(atk)
+        row = TYPE_CHART.get(atk, {})
+        for df in defending_types or []:
+            df = _safe_lower(df)
+            mult *= float(row.get(df, 1.0))
+    return mult
+
+def best_stab_multiplier(attacking_types, defending_types):
+    """Calculate the best possible STAB multiplier given attacking vs defending types."""
+    best = 1.0
+    atks = [t for t in (attacking_types or []) if t and _safe_lower(t) != 'notype']
+    defs = [t for t in (defending_types or []) if t and _safe_lower(t) != 'notype']
+    if not atks or not defs:
+        return 1.0
+    for atk in atks:
+        row = TYPE_CHART.get(_safe_lower(atk), {})
+        m = 1.0
+        for df in defs:
+            m *= float(row.get(_safe_lower(df), 1.0))
+        if m > best:
+            best = m
+    return best
+
+def effectiveness_multiplier(move_type, defending_types):
+    """Calculate effectiveness multiplier for a move type against defending types."""
+    if not move_type or not defending_types:
+        return 1.0
+    
+    mult = 1.0
+    move_type = _safe_lower(move_type)
+    row = TYPE_CHART.get(move_type, {})
+    
+    for def_type in defending_types:
+        if def_type and _safe_lower(def_type) != 'notype':
+            mult *= float(row.get(_safe_lower(def_type), 1.0))
+    
+    return mult
 
 
 def average_type_multiplier(attacker_types, defender_types):
@@ -66,6 +123,24 @@ def create_simple_features(data):
             # Assume first Pokémon is the lead for P1
             p1_lead = p1_team[0]
 
+            # P1 Team Type Entropy
+            p1_all_types = []
+            for pokemon in p1_team:
+                p1_all_types.extend(pokemon.get('types', []))
+            
+            p1_types = [t for t in p1_all_types if t != 'notype']
+            if p1_types:
+                values, counts = np.unique(p1_types, return_counts=True)
+                probs = counts / counts.sum()
+                p1_type_entropy = float(-(probs * np.log(probs + 1e-12)).sum())
+                max_entropy = float(np.log(len(values))) if len(values) > 0 else 1.0
+                p1_norm_entropy = float(p1_type_entropy / (max_entropy + 1e-12)) if max_entropy > 0 else 0.0
+            else:
+                p1_type_entropy = 0.0
+                p1_norm_entropy = 0.0
+            features['p1_team_type_entropy'] = p1_type_entropy
+            features['p1_team_type_entropy_norm'] = p1_norm_entropy
+
         # --- Player 2 Lead Features ---
         p2_lead = battle.get('p2_lead_details')
         if p2_lead:
@@ -92,11 +167,22 @@ def create_simple_features(data):
             features['p2_to_p1_type_mult'] = p2_to_p1
             features['lead_type_advantage'] = p1_to_p2 - p2_to_p1
 
+            # Type effectiveness for P1 lead against P2 lead
+            p1_types_lead = (p1_lead.get('types') if isinstance(p1_lead, dict) else []) or []
+            p2_types_lead = (p2_lead.get('types') if isinstance(p2_lead, dict) else []) or []
+            features['lead_type_effectiveness'] = average_type_multiplier(p1_types_lead, p2_types_lead)
+            p1_off_mult = average_type_multiplier(p1_types_lead, p2_types_lead)
+            p2_off_mult = average_type_multiplier(p2_types_lead, p1_types_lead)
+            features['p1_type_off_mult'] = p1_off_mult
+            features['p2_type_off_mult'] = p2_off_mult
+            features['diff_type_off_mult'] = p1_off_mult - p2_off_mult
+
+            
+
             # Speed-based features
             p1_spe = p1_lead.get('base_spe', 0)
             p2_spe = p2_lead.get('base_spe', 0)
             features['lead_speed_diff'] = p1_spe - p2_spe
-            features['lead_p1_faster'] = int(p1_spe > p2_spe)
 
         # --- Live battle / timeline features ---
         # --- Additional matchup features: team offensive advantage and lead defensive vulnerability ---
@@ -136,13 +222,10 @@ def create_simple_features(data):
                 vuln_vals.append(float(average_type_multiplier([atk], p1_lead_types)))
             if vuln_vals:
                 features['p1_lead_def_vuln_avg'] = float(np.mean(vuln_vals))
-                features['p1_lead_def_vuln_max'] = float(np.max(vuln_vals))
             else:
                 features['p1_lead_def_vuln_avg'] = 1.0
-                features['p1_lead_def_vuln_max'] = 1.0
         else:
             features['p1_lead_def_vuln_avg'] = 1.0
-            features['p1_lead_def_vuln_max'] = 1.0
 
         # === NEW: Team Role Identification ===
         # Classify Pokemon based on stat distribution: Sweeper (high atk/spa and spe), Wall (high def/spd), Pivot (balanced)
@@ -237,47 +320,6 @@ def create_simple_features(data):
         
         p1_team_defensive_synergy = calculate_defensive_synergy(p1_team)
         features['p1_team_defensive_synergy_score'] = p1_team_defensive_synergy
-
-        # === NEW: Specific P1 Team Composition Features ===
-        # Create boolean features for specific team compositions (order-insensitive)
-        # Teams provided by user (normalized to lowercase)
-        specific_teams = [
-            ['alakazam', 'chansey', 'exeggutor', 'rhydon', 'snorlax', 'starmie'],
-            ['alakazam', 'exeggutor', 'gengar', 'jolteon', 'rhydon', 'tauros'],
-            ['alakazam', 'articuno', 'cloyster', 'exeggutor', 'golem', 'tauros'],
-            ['chansey', 'cloyster', 'exeggutor', 'jynx', 'snorlax', 'tauros'],
-            ['chansey', 'gengar', 'snorlax', 'starmie', 'tauros', 'zapdos'],
-            ['chansey', 'exeggutor', 'golem', 'jynx', 'snorlax', 'tauros'],
-            ['alakazam', 'chansey', 'exeggutor', 'golem', 'snorlax', 'tauros'],
-            ['alakazam', 'chansey', 'gengar', 'snorlax', 'starmie', 'tauros'],
-            # Additional low-performing teams to include
-            ['alakazam', 'chansey', 'rhydon', 'snorlax', 'starmie', 'tauros'],
-            ['chansey', 'jolteon', 'jynx', 'snorlax', 'starmie', 'tauros'],
-            ['chansey', 'exeggutor', 'golem', 'lapras', 'starmie', 'tauros'],
-            ['chansey', 'exeggutor', 'golem', 'snorlax', 'starmie', 'tauros'],
-            ['chansey', 'exeggutor', 'jynx', 'slowbro', 'snorlax', 'tauros'],
-            ['alakazam', 'chansey', 'exeggutor', 'slowbro', 'snorlax', 'tauros']
-        ]
-
-        # Build a normalized set of P1 team member names (lowercase, ignore empty names)
-        p1_names_set = set()
-        if p1_team:
-            for p in p1_team:
-                name = p.get('name') if isinstance(p, dict) else p
-                if name:
-                    p1_names_set.add(str(name).lower())
-
-        # Attach boolean features for each specified team (1 if exact set match, else 0)
-        for team in specific_teams:
-            # create a stable feature name (join sorted names)
-            slug = "_".join(sorted(team))
-            feat_name = f"p1_team_is_{slug}"
-            # Compare as sets to ignore order
-            try:
-                match = int(set(team) == p1_names_set)
-            except Exception:
-                match = 0
-            features[feat_name] = match
         
         # === NEW: Core Speed Tiers ===
         # Calculate speed advantages for P1's team
@@ -337,14 +379,10 @@ def create_simple_features(data):
 
         # Ensure we have P2 full team if present
         p2_team = battle.get('p2_team_details', [])
-        
+
         # Identify primary threats for both teams (after p2_team is defined)
         p1_primary_threat, p1_threat_score = identify_primary_threat(p1_team)
         p2_primary_threat, p2_threat_score = identify_primary_threat(p2_team)
-        
-        # Store primary threat name for tracking during battle
-        p1_primary_threat_name = p1_primary_threat.get('name', '').lower() if p1_primary_threat else ''
-        p2_primary_threat_name = p2_primary_threat.get('name', '').lower() if p2_primary_threat else ''
         
         features['p1_primary_threat_score'] = float(p1_threat_score)
         # features['p2_primary_threat_score'] = float(p2_threat_score)
@@ -378,14 +416,16 @@ def create_simple_features(data):
         p1_status_by_turn = {}
         p2_status_by_turn = {}
 
-        # Record field effects per turn (e.g., reflect, light_screen, safeguard, mist)
+        # Record moves used per turn for damage categorization
+        p1_move_by_turn = {}
+        p2_move_by_turn = {}
+
+        # Record field effects per turn (e.g., reflect, safeguard, mist)
         p1_effects_by_turn = {}
         p2_effects_by_turn = {}
         # Totals / counts and seen-effect sets
         p1_effects_total_count = {}
         p2_effects_total_count = {}
-        p1_effects_seen = set()
-        p2_effects_seen = set()
 
         # Collect boost stages per player across turns (for stat-boost-differentials)
         boost_stages = ['atk', 'def', 'spa', 'spd', 'spe', 'accuracy', 'evasion']
@@ -393,11 +433,9 @@ def create_simple_features(data):
         p2_boost_by_turn = {}
 
         # Status counters per known status
-        known_statuses = ['par', 'brn', 'psn', 'tox', 'frz', 'slp', 'confusion', 'nostatus']
+        known_statuses = ['par', 'brn', 'psn', 'tox', 'frz', 'slp']
         for s in known_statuses:
-            features[f'p1_status_{s}'] = 0
             features[f'p1_status_turns_{s}'] = 0
-            features[f'p2_status_{s}'] = 0
             features[f'p2_status_turns_{s}'] = 0
 
         # Cumulative move effectiveness counters
@@ -409,6 +447,28 @@ def create_simple_features(data):
         # Track fainted names (unique) up to each turn
         p1_fainted = set()
         p2_fainted = set()
+
+        # === NEW: Pokemon-specific damage tracking (like reference implementation) ===
+        # Track last known HP for each Pokemon by name to calculate damage dealt
+        p1_last_hp = {}  # {pokemon_name: last_known_hp}
+        p2_last_hp = {}  # {pokemon_name: last_known_hp}
+        
+        # Track per-Pokemon HP for team metrics
+        p1_pokemon_hp = {}  # {pokemon_name: current_hp}
+        p2_pokemon_hp = {}  # {pokemon_name: current_hp}
+        
+        # Cumulative damage dealt features (Pokemon-specific tracking)
+        p1_damage_dealt_total = 0.0  # Total damage P1 dealt to P2's Pokemon
+        p2_damage_dealt_total = 0.0  # Total damage P2 dealt to P1's Pokemon
+        
+        # EMA (Exponential Moving Average) damage tracking
+        alpha = 0.3  # EMA smoothing factor
+        p1_ema_damage_dealt = 0.0
+        p2_ema_damage_dealt = 0.0
+        
+        # Fainted Pokemon tracking by player
+        p1_fainted_pokemon_count = 0  # Pokemon P1 fainted (from P2's team)
+        p2_fainted_pokemon_count = 0  # Pokemon P2 fainted (from P1's team)
 
         # === NEW: Entry Hazard Tracking ===
         # Track which entry hazards are active on each side and for how many turns
@@ -463,20 +523,20 @@ def create_simple_features(data):
         p1_total_move_count = 0
         p2_total_move_count = 0
         
-        # === NEW: Weather/Terrain Tracking ===
-        # Track active weather and terrain conditions
-        weather_conditions = {
-            'sun': 'sun', 'rain': 'rain', 'sandstorm': 'sandstorm', 
-            'hail': 'hail', 'harsh sunshine': 'sun', 'heavy rain': 'rain',
-            'sunlight': 'sun', 'raindance': 'rain'
-        }
-        terrain_conditions = {
-            'electric terrain': 'electric', 'grassy terrain': 'grassy',
-            'misty terrain': 'misty', 'psychic terrain': 'psychic',
-            'electricterrain': 'electric', 'grassyterrain': 'grassy',
-            'mistyterrain': 'misty', 'psychicterrain': 'psychic'
-        }
+        # === NEW: STAB (Same Type Attack Bonus) Tracking ===
+        # Track when Pokemon use moves matching their types (get 1.5x damage boost)
+        p1_stab_moves_count = 0  # Count of STAB moves used by P1
+        p2_stab_moves_count = 0  # Count of STAB moves used by P2
+        p1_stab_damage_total = 0.0  # Estimated additional damage from STAB
+        p2_stab_damage_total = 0.0  # Estimated additional damage from STAB
         
+        # === NEW: Non-STAB Damage Tracking ===
+        # Track damage from moves that don't match Pokemon's types (no STAB bonus)
+        p1_nonstab_moves_count = 0  # Count of non-STAB moves used by P1
+        p2_nonstab_moves_count = 0  # Count of non-STAB moves used by P2
+        p1_nonstab_damage_total = 0.0  # Estimated damage from non-STAB moves
+        p2_nonstab_damage_total = 0.0  # Estimated damage from non-STAB moves
+  
         # Track weather/terrain by turn: {turn: condition_type}
         weather_by_turn = {}
         terrain_by_turn = {}
@@ -485,17 +545,6 @@ def create_simple_features(data):
         weather_setter_by_turn = {}  # {turn: 'p1' or 'p2'}
         terrain_setter_by_turn = {}  # {turn: 'p1' or 'p2'}
       
-
-        # === NEW: Primary Threat Tracking ===
-        # Track HP and faint status of each player's primary offensive threat
-        p1_primary_threat_hp_by_turn = {}  # Track HP of primary threat each turn
-        p2_primary_threat_hp_by_turn = {}
-        p1_primary_threat_has_fainted = False
-        p2_primary_threat_has_fainted = False
-        p1_primary_threat_faint_turn = 31  # Default to 31 if survived
-        p2_primary_threat_faint_turn = 31
-
-        
         # === NEW: Hail Mary Play Tracking ===
         # Track high-risk, high-reward moves used when at low HP (< 25%)
         # These are desperate plays showing a losing position
@@ -544,8 +593,6 @@ def create_simple_features(data):
         p2_hyperbeam_usage = 0
         p1_lovelykiss_usage = 0  # Sleep-inducing move
         p2_lovelykiss_usage = 0
-        p1_wrap_usage = 0        # Trapping/binding move
-        p2_wrap_usage = 0
         p1_softboiled_usage = 0  # Healing move (defensive strategy)
         p2_softboiled_usage = 0
         p1_thunderwave_usage = 0 # Paralysis-inducing move
@@ -554,44 +601,18 @@ def create_simple_features(data):
         p2_psychic_usage = 0
         p1_icebeam_usage = 0     # Ice-type move with freeze chance
         p2_icebeam_usage = 0
-        p1_drillpeck_usage = 0   # Flying-type physical move
-        p2_drillpeck_usage = 0
-        p1_counter_usage = 0     # Fighting-type counter move
-        p2_counter_usage = 0
-        p1_clamp_usage = 0       # Water-type trapping move
-        p2_clamp_usage = 0
         p1_earthquake_usage = 0  # Ground-type high power move
         p2_earthquake_usage = 0
-        p1_slash_usage = 0       # Normal-type high crit move
-        p2_slash_usage = 0
-        p1_stunspore_usage = 0   # Grass-type paralysis move
-        p2_stunspore_usage = 0
         p1_seismictoss_usage = 0 # Fighting-type fixed damage move
         p2_seismictoss_usage = 0
-        p1_surf_usage = 0        # Water-type high power move
-        p2_surf_usage = 0
-        p1_nightshade_usage = 0  # Ghost-type fixed damage move
-        p2_nightshade_usage = 0
-        p1_razorleaf_usage = 0   # Grass-type high crit move
-        p2_razorleaf_usage = 0
-        p1_doublekick_usage = 0  # Fighting-type multi-hit move
-        p2_doublekick_usage = 0
         p1_toxic_usage = 0       # Poison-type badly poison move
         p2_toxic_usage = 0
         p1_confuseray_usage = 0  # Ghost-type confusion move
         p2_confuseray_usage = 0
-        p1_amnesia_usage = 0     # Psychic-type special defense boost
-        p2_amnesia_usage = 0
-        p1_doubleedge_usage = 0  # Normal-type high power recoil move
-        p2_doubleedge_usage = 0
-        p1_rockslide_usage = 0   # Rock-type flinch move
-        p2_rockslide_usage = 0
-        p1_supersonic_usage = 0  # Normal-type confusion move
-        p2_supersonic_usage = 0
-        p1_sweetkiss_usage = 0   # Fairy-type confusion move
-        p2_sweetkiss_usage = 0
-        p1_dizzypunch_usage = 0  # Normal-type confusion move
-        p2_dizzypunch_usage = 0
+        p1_sum_effectiveness_used = 0.0
+        p1_effective_moves_used = 0.0
+        p2_sum_effectiveness_used = 0.0
+        p2_effective_moves_used = 0.0
 
         # Map turns for quick lookup
         timeline_by_turn = {int(entry.get('turn', i+1)): entry for i, entry in enumerate(timeline)}
@@ -612,6 +633,66 @@ def create_simple_features(data):
 
                 p1_hp_by_turn[t] = p1_hp
                 p2_hp_by_turn[t] = p2_hp
+
+                # === NEW: Pokemon-specific damage tracking ===
+                # Safe HP conversion function (matching reference implementation)
+                def _hp_safe(x):
+                    try:
+                        v = float(x)
+                    except (TypeError, ValueError):
+                        v = 0.0
+                    return max(0.0, min(100.0, v))
+
+                # Get Pokemon names for this turn
+                p1_pkmn_name = (p1_state.get('name') or '').lower().strip()
+                p2_pkmn_name = (p2_state.get('name') or '').lower().strip()
+                
+                # Safe HP values
+                p1_hp_safe = _hp_safe(p1_state.get('hp_pct', 0))
+                p2_hp_safe = _hp_safe(p2_state.get('hp_pct', 0))
+                
+                # Calculate damage dealt by P1 to P2's Pokemon
+                damage_by_p1 = 0
+                if p2_pkmn_name and p2_pkmn_name in p1_last_hp:
+                    damage_by_p1 = p1_last_hp[p2_pkmn_name] - p2_hp_safe
+                    if damage_by_p1 > 0:
+                        p1_damage_dealt_total += damage_by_p1
+                
+                # Track if P2's Pokemon fainted (killed by P1)
+                if p2_hp_safe == 0 and p2_pkmn_name:
+                    # Check if this Pokemon was alive in previous turn
+                    prev_hp = p1_last_hp.get(p2_pkmn_name, 100.0)
+                    if prev_hp > 0:
+                        p1_fainted_pokemon_count += 1
+                
+                # EMA damage tracking for P1
+                p1_ema_damage_dealt = alpha * max(damage_by_p1, 0) + (1 - alpha) * p1_ema_damage_dealt
+                
+                # Calculate damage dealt by P2 to P1's Pokemon
+                damage_by_p2 = 0
+                if p1_pkmn_name and p1_pkmn_name in p2_last_hp:
+                    damage_by_p2 = p2_last_hp[p1_pkmn_name] - p1_hp_safe
+                    if damage_by_p2 > 0:
+                        p2_damage_dealt_total += damage_by_p2
+                
+                # Track if P1's Pokemon fainted (killed by P2)
+                if p1_hp_safe == 0 and p1_pkmn_name:
+                    # Check if this Pokemon was alive in previous turn
+                    prev_hp = p2_last_hp.get(p1_pkmn_name, 100.0)
+                    if prev_hp > 0:
+                        p2_fainted_pokemon_count += 1
+                
+                # EMA damage tracking for P2
+                p2_ema_damage_dealt = alpha * max(damage_by_p2, 0) + (1 - alpha) * p2_ema_damage_dealt
+                
+                # Update last known HP for each Pokemon
+                if p1_pkmn_name:
+                    p2_last_hp[p1_pkmn_name] = p1_hp_safe
+                    p1_pokemon_hp[p1_pkmn_name] = p1_hp_safe  # Track for team HP metrics
+                
+                if p2_pkmn_name:
+                    p1_last_hp[p2_pkmn_name] = p2_hp_safe
+                    p2_pokemon_hp[p2_pkmn_name] = p2_hp_safe  # Track for team HP metrics
 
                 # status handling
                 p1_status = (p1_state.get('status') or 'nostatus').lower()
@@ -644,21 +725,6 @@ def create_simple_features(data):
                         # Pokemon didn't move this turn but fainted - likely sacrificial
                         p2_sacrificial_ko_count += 1
                 
-                # === NEW: Track Primary Threat HP and Faint Status ===
-                # Track if the active pokemon is the primary threat and record its HP
-                if p1_name == p1_primary_threat_name and p1_primary_threat_name:
-                    p1_primary_threat_hp_by_turn[t] = p1_hp
-                    # Check if primary threat fainted this turn
-                    if p1_hp <= 0 and not p1_primary_threat_has_fainted:
-                        p1_primary_threat_has_fainted = True
-                        p1_primary_threat_faint_turn = t
-                
-                if p2_name == p2_primary_threat_name and p2_primary_threat_name:
-                    p2_primary_threat_hp_by_turn[t] = p2_hp
-                    if p2_hp <= 0 and not p2_primary_threat_has_fainted:
-                        p2_primary_threat_has_fainted = True
-                        p2_primary_threat_faint_turn = t
-                
                 # record active names and statuses for this turn
                 p1_name_by_turn[t] = p1_name
                 p2_name_by_turn[t] = p2_name
@@ -684,7 +750,6 @@ def create_simple_features(data):
                             continue
                         p1_effects_by_turn[t] = p1_effects_by_turn.get(t, set())
                         p1_effects_by_turn[t].add(eff_l)
-                        p1_effects_seen.add(eff_l)
                         p1_effects_total_count[eff_l] = p1_effects_total_count.get(eff_l, 0) + 1
 
                 # Normalize and record P2 effects for this turn
@@ -700,12 +765,15 @@ def create_simple_features(data):
                             continue
                         p2_effects_by_turn[t] = p2_effects_by_turn.get(t, set())
                         p2_effects_by_turn[t].add(eff_l)
-                        p2_effects_seen.add(eff_l)
                         p2_effects_total_count[eff_l] = p2_effects_total_count.get(eff_l, 0) + 1
 
                 # moves effectiveness
                 p1_move = entry.get('p1_move_details') or {}
                 p2_move = entry.get('p2_move_details') or {}
+
+                # Store moves for damage categorization
+                p1_move_by_turn[t] = p1_move
+                p2_move_by_turn[t] = p2_move
 
                 # Helper to process a move and increment cumulative counters
                 def process_move(move, attacker_type_map, defender_types_lookup, cum_prefix):
@@ -744,6 +812,11 @@ def create_simple_features(data):
                         cum['p1_notvery'] += 1
                     else:
                         cum['p1_normal'] += 1
+                    
+                    eff = effectiveness_multiplier(move_type, opp_types) if move_type else 1.0
+                    p1_sum_effectiveness_used += eff
+                    p1_effective_moves_used += 1
+
 
                 if p2_move and isinstance(p2_move, dict) and p2_move.get('type'):
                     move_type = str(p2_move.get('type')).lower()
@@ -755,6 +828,10 @@ def create_simple_features(data):
                         cum['p2_notvery'] += 1
                     else:
                         cum['p2_normal'] += 1
+
+                    eff = effectiveness_multiplier(move_type, opp_types) if move_type else 1.0
+                    p2_sum_effectiveness_used += eff
+                    p2_effective_moves_used += 1
 
                 # === NEW: Track Entry Hazards ===
                 # Check if moves set hazards
@@ -791,6 +868,37 @@ def create_simple_features(data):
                     base_pp = move_pp_database.get(move_name, 20)  # Default to 20 if unknown
                     if base_pp <= 8:
                         p1_low_pp_move_usage += 1
+                    
+                    # === NEW: Track STAB (Same Type Attack Bonus) ===
+                    # Check if move type matches Pokemon's types for STAB bonus
+                    move_type = str(p1_move.get('type', '')).lower()
+                    if move_type and p1_pkmn_name:
+                        # Get Pokemon's types
+                        pokemon_types = p1_type_map.get(p1_pkmn_name, []) or p1_types
+                        move_power = p1_move.get('base_power', 0)
+                        
+                        if move_type in [t.lower() for t in pokemon_types]:
+                            # STAB move - gets 1.5x damage bonus
+                            p1_stab_moves_count += 1
+                            # Estimate additional STAB damage (1.5x - 1.0x = 0.5x bonus)
+                            if move_power and move_power != 'null':
+                                try:
+                                    power_val = float(move_power)
+                                    # Rough STAB damage estimate (0.5x additional damage)
+                                    stab_bonus = power_val * 0.5
+                                    p1_stab_damage_total += stab_bonus
+                                except (ValueError, TypeError):
+                                    pass
+                        else:
+                            # Non-STAB move - regular damage
+                            p1_nonstab_moves_count += 1
+                            if move_power and move_power != 'null':
+                                try:
+                                    power_val = float(move_power)
+                                    # Regular damage without STAB bonus
+                                    p1_nonstab_damage_total += power_val
+                                except (ValueError, TypeError):
+                                    pass
                 
                 if p2_move and isinstance(p2_move, dict):
                     move_name = str(p2_move.get('name', '')).lower()
@@ -798,6 +906,37 @@ def create_simple_features(data):
                     base_pp = move_pp_database.get(move_name, 20)
                     if base_pp <= 8:
                         p2_low_pp_move_usage += 1
+                    
+                    # === NEW: Track STAB (Same Type Attack Bonus) ===
+                    # Check if move type matches Pokemon's types for STAB bonus
+                    move_type = str(p2_move.get('type', '')).lower()
+                    if move_type and p2_pkmn_name:
+                        # Get Pokemon's types
+                        pokemon_types = p2_type_map.get(p2_pkmn_name, []) or p2_types
+                        move_power = p2_move.get('base_power', 0)
+                        
+                        if move_type in [t.lower() for t in pokemon_types]:
+                            # STAB move - gets 1.5x damage bonus
+                            p2_stab_moves_count += 1
+                            # Estimate additional STAB damage (1.5x - 1.0x = 0.5x bonus)
+                            if move_power and move_power != 'null':
+                                try:
+                                    power_val = float(move_power)
+                                    # Rough STAB damage estimate (0.5x additional damage)
+                                    stab_bonus = power_val * 0.5
+                                    p2_stab_damage_total += stab_bonus
+                                except (ValueError, TypeError):
+                                    pass
+                        else:
+                            # Non-STAB move - regular damage
+                            p2_nonstab_moves_count += 1
+                            if move_power and move_power != 'null':
+                                try:
+                                    power_val = float(move_power)
+                                    # Regular damage without STAB bonus
+                                    p2_nonstab_damage_total += power_val
+                                except (ValueError, TypeError):
+                                    pass
                 
                 # === NEW: Track Weather and Terrain ===
                 # Check for weather-setting moves or abilities
@@ -859,9 +998,7 @@ def create_simple_features(data):
                         terrain_by_turn[t] = 'psychic'
                         terrain_setter_by_turn[t] = 'p2'
                 
-                    
-
-                
+                   
                 # === NEW: Track Move Accuracy ===
                 # Record accuracy of moves used to measure risk tolerance
                 if p1_move and isinstance(p1_move, dict) and p1_move.get('name'):
@@ -895,7 +1032,7 @@ def create_simple_features(data):
                         p2_move_accuracies.append(100.0)
                 
                 # === NEW: Track Specific Move Usage ===
-                # Track usage of hyperbeam, lovelykiss, wrap, softboiled, thunderwave, psychic, icebeam
+                # Track usage of hyperbeam, lovelykiss, softboiled, thunderwave, psychic, icebeam
                 if p1_move and isinstance(p1_move, dict) and p1_move.get('name'):
                     move_name = str(p1_move.get('name', '')).lower().replace(' ', '').replace('-', '')
                     
@@ -907,9 +1044,6 @@ def create_simple_features(data):
                     elif 'lovelykiss' in move_name or 'lovely kiss' in str(p1_move.get('name', '')).lower():
                         p1_lovelykiss_usage += 1
                     
-                    # Track Wrap usage (trapping/binding move)
-                    elif 'wrap' == move_name or str(p1_move.get('name', '')).lower().strip() == 'wrap':
-                        p1_wrap_usage += 1
                     
                     # Track Softboiled usage (healing move, defensive strategy)
                     elif 'softboiled' in move_name or 'soft boiled' in str(p1_move.get('name', '')).lower():
@@ -926,51 +1060,15 @@ def create_simple_features(data):
                     # Track Ice Beam usage (ice-type move with freeze chance)
                     elif 'icebeam' in move_name or 'ice beam' in str(p1_move.get('name', '')).lower():
                         p1_icebeam_usage += 1
-                    
-                    # Track Drill Peck usage (flying-type physical move)
-                    elif 'drillpeck' in move_name or 'drill peck' in str(p1_move.get('name', '')).lower():
-                        p1_drillpeck_usage += 1
-                    
-                    # Track Counter usage (fighting-type counter move)
-                    elif 'counter' == move_name or str(p1_move.get('name', '')).lower().strip() == 'counter':
-                        p1_counter_usage += 1
-                    
-                    # Track Clamp usage (water-type trapping move)
-                    elif 'clamp' == move_name or str(p1_move.get('name', '')).lower().strip() == 'clamp':
-                        p1_clamp_usage += 1
-                    
+
                     # Track Earthquake usage (ground-type high power move)
                     elif 'earthquake' in move_name or str(p1_move.get('name', '')).lower().strip() == 'earthquake':
                         p1_earthquake_usage += 1
-                    
-                    # Track Slash usage (normal-type high crit move)
-                    elif 'slash' == move_name or str(p1_move.get('name', '')).lower().strip() == 'slash':
-                        p1_slash_usage += 1
-                    
-                    # Track Stun Spore usage (grass-type paralysis move)
-                    elif 'stunspore' in move_name or 'stun spore' in str(p1_move.get('name', '')).lower():
-                        p1_stunspore_usage += 1
-                    
+
                     # Track Seismic Toss usage (fighting-type fixed damage move)
                     elif 'seismictoss' in move_name or 'seismic toss' in str(p1_move.get('name', '')).lower():
                         p1_seismictoss_usage += 1
-                    
-                    # Track Surf usage (water-type high power move)
-                    elif 'surf' == move_name or str(p1_move.get('name', '')).lower().strip() == 'surf':
-                        p1_surf_usage += 1
-                    
-                    # Track Night Shade usage (ghost-type fixed damage move)
-                    elif 'nightshade' in move_name or 'night shade' in str(p1_move.get('name', '')).lower():
-                        p1_nightshade_usage += 1
-                    
-                    # Track Razor Leaf usage (grass-type high crit move)
-                    elif 'razorleaf' in move_name or 'razor leaf' in str(p1_move.get('name', '')).lower():
-                        p1_razorleaf_usage += 1
-                    
-                    # Track Double Kick usage (fighting-type multi-hit move)
-                    elif 'doublekick' in move_name or 'double kick' in str(p1_move.get('name', '')).lower():
-                        p1_doublekick_usage += 1
-                    
+
                     # Track Toxic usage (poison-type badly poison move)
                     elif 'toxic' == move_name or str(p1_move.get('name', '')).lower().strip() == 'toxic':
                         p1_toxic_usage += 1
@@ -978,30 +1076,6 @@ def create_simple_features(data):
                     # Track Confuse Ray usage (ghost-type confusion move)
                     elif 'confuseray' in move_name or 'confuse ray' in str(p1_move.get('name', '')).lower():
                         p1_confuseray_usage += 1
-                    
-                    # Track Amnesia usage (psychic-type special defense boost)
-                    elif 'amnesia' == move_name or str(p1_move.get('name', '')).lower().strip() == 'amnesia':
-                        p1_amnesia_usage += 1
-                    
-                    # Track Double-Edge usage (normal-type high power recoil move)
-                    elif 'doubleedge' in move_name or 'double edge' in str(p1_move.get('name', '')).lower() or 'double-edge' in str(p1_move.get('name', '')).lower():
-                        p1_doubleedge_usage += 1
-                    
-                    # Track Rock Slide usage (rock-type flinch move)
-                    elif 'rockslide' in move_name or 'rock slide' in str(p1_move.get('name', '')).lower():
-                        p1_rockslide_usage += 1
-                    
-                    # Track Supersonic usage (normal-type confusion move)
-                    elif 'supersonic' in move_name or str(p1_move.get('name', '')).lower().strip() == 'supersonic':
-                        p1_supersonic_usage += 1
-                    
-                    # Track Sweet Kiss usage (fairy-type confusion move)
-                    elif 'sweetkiss' in move_name or 'sweet kiss' in str(p1_move.get('name', '')).lower():
-                        p1_sweetkiss_usage += 1
-                    
-                    # Track Dizzy Punch usage (normal-type confusion move)
-                    elif 'dizzypunch' in move_name or 'dizzy punch' in str(p1_move.get('name', '')).lower():
-                        p1_dizzypunch_usage += 1
                 
                 if p2_move and isinstance(p2_move, dict) and p2_move.get('name'):
                     move_name = str(p2_move.get('name', '')).lower().replace(' ', '').replace('-', '')
@@ -1014,9 +1088,6 @@ def create_simple_features(data):
                     elif 'lovelykiss' in move_name or 'lovely kiss' in str(p2_move.get('name', '')).lower():
                         p2_lovelykiss_usage += 1
                     
-                    # Track Wrap usage (trapping/binding move)
-                    elif 'wrap' == move_name or str(p2_move.get('name', '')).lower().strip() == 'wrap':
-                        p2_wrap_usage += 1
                     
                     # Track Softboiled usage (healing move, defensive strategy)
                     elif 'softboiled' in move_name or 'soft boiled' in str(p2_move.get('name', '')).lower():
@@ -1034,88 +1105,24 @@ def create_simple_features(data):
                     elif 'icebeam' in move_name or 'ice beam' in str(p2_move.get('name', '')).lower():
                         p2_icebeam_usage += 1
                     
-                    # Track Drill Peck usage (flying-type physical move)
-                    elif 'drillpeck' in move_name or 'drill peck' in str(p2_move.get('name', '')).lower():
-                        p2_drillpeck_usage += 1
-                    
-                    # Track Counter usage (fighting-type counter move)
-                    elif 'counter' == move_name or str(p2_move.get('name', '')).lower().strip() == 'counter':
-                        p2_counter_usage += 1
-                    
-                    # Track Clamp usage (water-type trapping move)
-                    elif 'clamp' == move_name or str(p2_move.get('name', '')).lower().strip() == 'clamp':
-                        p2_clamp_usage += 1
-                    
                     # Track Earthquake usage (ground-type high power move)
                     elif 'earthquake' in move_name or str(p2_move.get('name', '')).lower().strip() == 'earthquake':
                         p2_earthquake_usage += 1
-                    
-                    # Track Slash usage (normal-type high crit move)
-                    elif 'slash' == move_name or str(p2_move.get('name', '')).lower().strip() == 'slash':
-                        p2_slash_usage += 1
-                    
-                    # Track Stun Spore usage (grass-type paralysis move)
-                    elif 'stunspore' in move_name or 'stun spore' in str(p2_move.get('name', '')).lower():
-                        p2_stunspore_usage += 1
-                    
+
                     # Track Seismic Toss usage (fighting-type fixed damage move)
                     elif 'seismictoss' in move_name or 'seismic toss' in str(p2_move.get('name', '')).lower():
                         p2_seismictoss_usage += 1
-                    
-                    # Track Surf usage (water-type high power move)
-                    elif 'surf' == move_name or str(p2_move.get('name', '')).lower().strip() == 'surf':
-                        p2_surf_usage += 1
-                    
-                    # Track Night Shade usage (ghost-type fixed damage move)
-                    elif 'nightshade' in move_name or 'night shade' in str(p2_move.get('name', '')).lower():
-                        p2_nightshade_usage += 1
-                    
-                    # Track Razor Leaf usage (grass-type high crit move)
-                    elif 'razorleaf' in move_name or 'razor leaf' in str(p2_move.get('name', '')).lower():
-                        p2_razorleaf_usage += 1
-                    
-                    # Track Double Kick usage (fighting-type multi-hit move)
-                    elif 'doublekick' in move_name or 'double kick' in str(p2_move.get('name', '')).lower():
-                        p2_doublekick_usage += 1
-                    
-                    # Track Toxic usage (poison-type badly poison move)
-                    elif 'toxic' == move_name or str(p2_move.get('name', '')).lower().strip() == 'toxic':
-                        p2_toxic_usage += 1
-                    
+
                     # Track Confuse Ray usage (ghost-type confusion move)
                     elif 'confuseray' in move_name or 'confuse ray' in str(p2_move.get('name', '')).lower():
                         p2_confuseray_usage += 1
-                    
-                    # Track Amnesia usage (psychic-type special defense boost)
-                    elif 'amnesia' == move_name or str(p2_move.get('name', '')).lower().strip() == 'amnesia':
-                        p2_amnesia_usage += 1
-                    
-                    # Track Double-Edge usage (normal-type high power recoil move)
-                    elif 'doubleedge' in move_name or 'double edge' in str(p2_move.get('name', '')).lower() or 'double-edge' in str(p2_move.get('name', '')).lower():
-                        p2_doubleedge_usage += 1
-                    
-                    # Track Rock Slide usage (rock-type flinch move)
-                    elif 'rockslide' in move_name or 'rock slide' in str(p2_move.get('name', '')).lower():
-                        p2_rockslide_usage += 1
-                    
-                    # Track Supersonic usage (normal-type confusion move)
-                    elif 'supersonic' in move_name or str(p2_move.get('name', '')).lower().strip() == 'supersonic':
-                        p2_supersonic_usage += 1
-                    
-                    # Track Sweet Kiss usage (fairy-type confusion move)
-                    elif 'sweetkiss' in move_name or 'sweet kiss' in str(p2_move.get('name', '')).lower():
-                        p2_sweetkiss_usage += 1
-                    
-                    # Track Dizzy Punch usage (normal-type confusion move)
-                    elif 'dizzypunch' in move_name or 'dizzy punch' in str(p2_move.get('name', '')).lower():
-                        p2_dizzypunch_usage += 1
-                
+ 
                 # === NEW: Track "Hail Mary" Plays ===
                 # Count high-risk, high-reward moves (accuracy < 80%) used at low HP (< 25%)
                 # These are desperate plays showing a losing position
                 if p1_move and isinstance(p1_move, dict) and p1_move.get('name'):
                     accuracy = p1_move.get('accuracy', 100)
-                    move_power = p1_move.get('power', 0)  # Only count damaging moves
+                    move_power = p1_move.get('base_power', 0)  # Only count damaging moves
                     # Check if powerful, low-accuracy move used at low HP
                     if move_power and move_power != 'null':
                         try:
@@ -1129,7 +1136,7 @@ def create_simple_features(data):
                 
                 if p2_move and isinstance(p2_move, dict) and p2_move.get('name'):
                     accuracy = p2_move.get('accuracy', 100)
-                    move_power = p2_move.get('power', 0)
+                    move_power = p2_move.get('base_power', 0)
                     if move_power and move_power != 'null':
                         try:
                             acc_val = float(accuracy) if accuracy and accuracy != 'true' else 100.0
@@ -1301,18 +1308,27 @@ def create_simple_features(data):
 
             # Now set per-turn features (cumulative up to this turn for move counts and faint differential)
             features[f'hp_adv_turn_{t}'] = float(p1_hp_by_turn.get(t, 0.0) - p2_hp_by_turn.get(t, 0.0))
-            features[f'fainted_diff_turn_{t}'] = int(len(p1_fainted) - len(p2_fainted))
+            if t > 22:
+                features[f'fainted_diff_turn_{t}'] = int(len(p1_fainted) - len(p2_fainted))
             # set boost differential features for each stage
             # for stage in boost_stages:
             #     b1 = p1_boost_by_turn.get(t, {}).get(stage, 0) if isinstance(p1_boost_by_turn.get(t, {}), dict) else 0
             #     b2 = p2_boost_by_turn.get(t, {}).get(stage, 0) if isinstance(p2_boost_by_turn.get(t, {}), dict) else 0
             #     features[f'boost_diff_{stage}_turn_{t}'] = int(b1 - b2)
             # cumulative move effectiveness counts up to turn t
-            features[f'p1_moves_super_up_to_{t}'] = cum['p1_super']
-            features[f'p1_moves_normal_up_to_{t}'] = cum['p1_normal']
-            features[f'p1_moves_notvery_up_to_{t}'] = cum['p1_notvery']
-            features[f'p2_moves_normal_up_to_{t}'] = cum['p2_normal']
-            features[f'p2_moves_notvery_up_to_{t}'] = cum['p2_notvery']
+                features[f'p1_moves_normal_up_to_{t}'] = cum['p1_normal']
+                features[f'p1_moves_notvery_up_to_{t}'] = cum['p1_notvery']
+                features[f'p2_moves_normal_up_to_{t}'] = cum['p2_normal']
+                features[f'p2_moves_notvery_up_to_{t}'] = cum['p2_notvery']
+
+            features[f'p1_sum_effectiveness_used'] = p1_sum_effectiveness_used
+            features[f'p2_sum_effectiveness_used'] = p2_sum_effectiveness_used
+
+            features[f'p1_effective_moves_used'] = p1_effective_moves_used
+            features[f'p2_effective_moves_used'] = p2_effective_moves_used
+
+            features[f'p1_avg_effectiveness_used'] = p1_sum_effectiveness_used / p1_effective_moves_used if p1_effective_moves_used > 0 else 0.0
+            features[f'p2_avg_effectiveness_used'] = p2_sum_effectiveness_used / p2_effective_moves_used if p2_effective_moves_used > 0 else 0.0
 
         # After iterating turns, compute HP trajectory stats (slope, total loss, avg) for active Pokemon
         def compute_hp_stats(hp_by_turn):
@@ -1336,6 +1352,55 @@ def create_simple_features(data):
         features['p2_hp_slope'] = p2_slope
         features['p2_hp_total_loss'] = p2_total_loss
         features['p2_hp_avg'] = p2_avg
+
+        # === HP TRAJECTORY PATTERN FEATURES ===
+        # HP start/end/delta analysis similar to reference implementation
+        def _hp_safe(x):
+            """Safely convert HP value to float, clamped between 0-100"""
+            try:
+                v = float(x)
+            except (TypeError, ValueError):
+                v = 0.0
+            return max(0.0, min(100.0, v))
+
+        def _trajectory_analysis(hp_by_turn):
+            """Compute start, end, and delta HP using averaging windows"""
+            turns = sorted(hp_by_turn.keys())
+            if not turns:
+                return (0.0, 0.0, 0.0)
+            
+            # Create HP series with safe conversion
+            hp_series = [_hp_safe(hp_by_turn[t]) for t in turns]
+            
+            if not hp_series:
+                return (0.0, 0.0, 0.0)
+            
+            # Use up to 3 turns for averaging (like reference implementation)
+            k = min(3, len(hp_series))
+            start = float(np.mean(hp_series[:k]))
+            end = float(np.mean(hp_series[-k:]))
+            delta = end - start
+            
+            return (start, end, delta)
+
+        # Compute trajectory analysis for both players
+        p1_start, p1_end, p1_delta = _trajectory_analysis(p1_hp_by_turn)
+        p2_start, p2_end, p2_delta = _trajectory_analysis(p2_hp_by_turn)
+
+        # P1 HP trajectory features
+        features['p1_avg_hp_pct_start'] = p1_start
+        features['p1_avg_hp_pct_end'] = p1_end
+        features['p1_avg_hp_pct_delta'] = p1_delta
+
+        # P2 HP trajectory features
+        features['p2_avg_hp_pct_start'] = p2_start
+        features['p2_avg_hp_pct_end'] = p2_end
+        features['p2_avg_hp_pct_delta'] = p2_delta
+
+        # Trajectory differential features
+        features['avg_hp_pct_start_diff'] = p1_start - p2_start
+        features['avg_hp_pct_end_diff'] = p1_end - p2_end
+        features['avg_hp_pct_delta_diff'] = p1_delta - p2_delta
 
         # ============================================
         # === MOMENTUM/TREND FEATURES (NEW) ===
@@ -1702,13 +1767,11 @@ def create_simple_features(data):
             # P1 boost features
             features[f'p1_{stat}_boost_sum'] = p1_stats['sum']
             features[f'p1_{stat}_boost_mean'] = p1_stats['mean']
-            features[f'p1_{stat}_boost_positive_turns'] = p1_stats['positive_turns']
-            
+
             # P2 boost features
             features[f'p2_{stat}_boost_sum'] = p2_stats['sum']
             features[f'p2_{stat}_boost_mean'] = p2_stats['mean']
-            features[f'p2_{stat}_boost_positive_turns'] = p2_stats['positive_turns']
-            
+
             # Differential features
             features[f'{stat}_boost_sum_diff'] = p1_stats['sum'] - p2_stats['sum']
             features[f'{stat}_boost_mean_diff'] = p1_stats['mean'] - p2_stats['mean']
@@ -1792,37 +1855,7 @@ def create_simple_features(data):
         features['p2_boost_control_turns'] = p2_boost_control_turns
         features['boost_control_diff'] = p1_boost_control_turns - p2_boost_control_turns
         
-        # 4. SETUP SWEEPER INDICATORS
-        # Did player reach high boost thresholds? (e.g., +2 or higher in offensive stats)
-        p1_reached_plus2 = 0
-        p2_reached_plus2 = 0
-        p1_reached_plus3 = 0
-        p2_reached_plus3 = 0
-        
-        for turn_boosts in p1_boost_by_turn.values():
-            if isinstance(turn_boosts, dict):
-                for stat in ['atk', 'spa', 'spe']:
-                    val = turn_boosts.get(stat, 0)
-                    if val >= 2:
-                        p1_reached_plus2 = 1
-                    if val >= 3:
-                        p1_reached_plus3 = 1
-        
-        for turn_boosts in p2_boost_by_turn.values():
-            if isinstance(turn_boosts, dict):
-                for stat in ['atk', 'spa', 'spe']:
-                    val = turn_boosts.get(stat, 0)
-                    if val >= 2:
-                        p2_reached_plus2 = 1
-                    if val >= 3:
-                        p2_reached_plus3 = 1
-        
-        features['p1_reached_plus2_boost'] = p1_reached_plus2
-        features['p2_reached_plus2_boost'] = p2_reached_plus2
-        features['p1_reached_plus3_boost'] = p1_reached_plus3
-        features['p2_reached_plus3_boost'] = p2_reached_plus3
-        features['setup_sweeper_advantage'] = (p1_reached_plus2 + p1_reached_plus3) - (p2_reached_plus2 + p2_reached_plus3)
-        
+
         # 5. DEBUFF EFFECTIVENESS
         # How many negative boosts did each player inflict on opponent?
         p1_debuffs_inflicted = max(0, p2_neg)  # P2's negative boosts came from P1
@@ -1849,25 +1882,6 @@ def create_simple_features(data):
         features['p1_boost_volatility'] = compute_boost_volatility(p1_boost_by_turn)
         features['p2_boost_volatility'] = compute_boost_volatility(p2_boost_by_turn)
         
-        # 7. EARLY GAME SETUP
-        # Did player establish boosts early? (turns 1-10)
-        p1_early_boosts = 0
-        p2_early_boosts = 0
-        
-        for t in range(1, min(11, max_turns + 1)):
-            p1_boosts_t = p1_boost_by_turn.get(t, {})
-            p2_boosts_t = p2_boost_by_turn.get(t, {})
-            
-            if isinstance(p1_boosts_t, dict):
-                p1_early_boosts += sum([max(0, p1_boosts_t.get(s, 0)) for s in critical_boosts])
-            if isinstance(p2_boosts_t, dict):
-                p2_early_boosts += sum([max(0, p2_boosts_t.get(s, 0)) for s in critical_boosts])
-        
-        features['p1_early_game_boosts'] = int(p1_early_boosts)
-        features['p2_early_game_boosts'] = int(p2_early_boosts)
-        features['early_game_boost_advantage'] = int(p1_early_boosts - p2_early_boosts)
-    
-        
         # 10. FINAL BOOST STATE
         # What were the boost stages at the end of battle?
         last_turn = max_turns
@@ -1880,8 +1894,6 @@ def create_simple_features(data):
             p2_final_boosts = {}
         
         for stat in critical_boosts:
-            features[f'p1_final_{stat}_boost'] = int(p1_final_boosts.get(stat, 0))
-            features[f'p2_final_{stat}_boost'] = int(p2_final_boosts.get(stat, 0))
             features[f'final_{stat}_boost_diff'] = int(p1_final_boosts.get(stat, 0) - p2_final_boosts.get(stat, 0))
         
         # ============================================
@@ -1892,29 +1904,17 @@ def create_simple_features(data):
         # === FIELD EFFECTS AGGREGATION (NEW) ===
         # ============================================
         # Common field effects to track explicitly
-        common_effects = ['reflect', 'light_screen']
+        common_effects = ['reflect', 'confusion']
 
         # Per-player counts for common effects
         for eff in common_effects:
             features[f'p1_effect_{eff}_turns'] = int(sum(1 for effs in p1_effects_by_turn.values() if isinstance(effs, set) and eff in effs))
             features[f'p2_effect_{eff}_turns'] = int(sum(1 for effs in p2_effects_by_turn.values() if isinstance(effs, set) and eff in effs))
 
-        # Totals of unique effects seen
-        features['p1_unique_effects_count'] = int(len(p1_effects_seen))
-        features['p2_unique_effects_count'] = int(len(p2_effects_seen))
 
         # Total effect usage (sum of all effect turn counts)
         features['p1_total_effect_turns'] = int(sum(p1_effects_total_count.values()))
         features['p2_total_effect_turns'] = int(sum(p2_effects_total_count.values()))
-
-        # Aggregate defensive effect usage (reflect + light_screen) as defensive coverage
-        features['p1_defensive_effect_turns'] = int(features.get('p1_effect_reflect_turns', 0) + features.get('p1_effect_light_screen_turns', 0))
-        features['p2_defensive_effect_turns'] = int(features.get('p2_effect_reflect_turns', 0) + features.get('p2_effect_light_screen_turns', 0))
-
-        # Effect coverage ratio (unique effects / max possible tracked effects)
-        max_tracked = max(1, len(common_effects))
-        features['p1_effect_coverage_ratio'] = float(len(p1_effects_seen)) / float(max_tracked)
-        features['p2_effect_coverage_ratio'] = float(len(p2_effects_seen)) / float(max_tracked)
 
         # ============================================
         # === END FIELD EFFECTS AGGREGATION ===
@@ -1934,8 +1934,72 @@ def create_simple_features(data):
         features['p2_fainted_count'] = int(len(p2_fainted))
         features['fainted_count_diff'] = int(len(p1_fainted) - len(p2_fainted))
 
+        # Average HP per alive Pokemon
+        # Calculate team sizes
+        p1_team_size = len(p1_team) if p1_team else 6  # Default to 6 if team info missing
+        p2_team_size = len(p2_team) if p2_team else 6  # Default to 6 if team info missing
+        
+        # Calculate alive Pokemon count
+        p1_alive_count = max(1, p1_team_size - len(p1_fainted))  # At least 1 to avoid division by zero
+        p2_alive_count = max(1, p2_team_size - len(p2_fainted))  # At least 1 to avoid division by zero
+
+        
+        features['p1_surviving_pokemon'] = int(p1_alive_count)
+        features['p2_surviving_pokemon'] = int(p2_alive_count)  
+        features['surviving_pokemon_diff'] = int(p1_alive_count - p2_alive_count)
+
+
+        # Calculate average HP per alive Pokemon (using final HP and average HP)
+        p1_avg_hp_per_alive = features.get('p1_hp_avg', 0.0) / p1_alive_count if p1_alive_count > 0 else 0.0
+        p2_avg_hp_per_alive = features.get('p2_hp_avg', 0.0) / p2_alive_count if p2_alive_count > 0 else 0.0
+        
+        features['p1_avg_hp_per_alive'] = float(p1_avg_hp_per_alive)
+        features['p2_avg_hp_per_alive'] = float(p2_avg_hp_per_alive)
+        features['avg_hp_per_alive_diff'] = float(p1_avg_hp_per_alive - p2_avg_hp_per_alive)
+        
+        # Also calculate current HP per alive Pokemon (using final HP)
+        p1_final_hp_per_alive = features.get('p1_final_hp_pct', 0.0) / p1_alive_count if p1_alive_count > 0 else 0.0
+        p2_final_hp_per_alive = features.get('p2_final_hp_pct', 0.0) / p2_alive_count if p2_alive_count > 0 else 0.0
+        
+        features['p1_final_hp_per_alive'] = float(p1_final_hp_per_alive)
+        features['p2_final_hp_per_alive'] = float(p2_final_hp_per_alive)
+        features['final_hp_per_alive_diff'] = float(p1_final_hp_per_alive - p2_final_hp_per_alive)
+
+        # Phase-specific fainted differentials: intro (1-9), mid (10-19), endgame (20-30)
+        # Calculate fainted counts at the end of each phase
+        def get_fainted_diff_at_turn(target_turn):
+            """Get fainted difference at a specific turn"""
+            fainted_diff_key = f'fainted_diff_turn_{target_turn}'
+            return features.get(fainted_diff_key, 0)
+
+        # Find the last turn of each phase that actually exists in the battle
+        intro_end_turn = 9
+        mid_end_turn = 19
+        endgame_end_turn = 30
+
+        # Get the actual last turn for each phase (in case battle ended earlier)
+        available_turns = sorted([int(t) for t in p1_hp_by_turn.keys() if t <= 30])
+        
+        if available_turns:
+            intro_actual_end = max([t for t in available_turns if t <= intro_end_turn], default=0)
+            mid_actual_end = max([t for t in available_turns if t <= mid_end_turn], default=intro_actual_end)
+            endgame_actual_end = max([t for t in available_turns if t <= endgame_end_turn], default=mid_actual_end)
+                
+            # Endgame phase fainted differential (change from mid to end of turn 30)
+            if endgame_actual_end > mid_actual_end:
+                endgame_fainted_diff = get_fainted_diff_at_turn(endgame_actual_end)
+                mid_total_diff = get_fainted_diff_at_turn(mid_actual_end) if mid_actual_end > 0 else 0
+                features['fainted_diff_endgame'] = endgame_fainted_diff - mid_total_diff
+            else:
+                features['fainted_diff_endgame'] = 0
+        else:
+            # No turns available - set all to 0
+            features['fainted_diff_intro'] = 0
+            features['fainted_diff_mid'] = 0
+            features['fainted_diff_endgame'] = 0
+
         # Final active statuses (binary) for known statuses
-        for s in ['par', 'brn', 'psn', 'tox', 'frz', 'slp', 'nostatus']:
+        for s in ['slp', 'nostatus']:
             p1_final_status = (p1_status_by_turn.get(last_turn) or p1_status_by_turn.get(max(p1_status_by_turn.keys(), default=last_turn), 'nostatus')).lower()
             p2_final_status = (p2_status_by_turn.get(last_turn) or p2_status_by_turn.get(max(p2_status_by_turn.keys(), default=last_turn), 'nostatus')).lower()
             features[f'p1_final_status_{s}'] = int(p1_final_status == s)
@@ -1972,6 +2036,166 @@ def create_simple_features(data):
         features['p1_total_damage_dealt_est'] = total_damage_to(p2_hp_by_turn)
         features['p2_total_damage_dealt_est'] = total_damage_to(p1_hp_by_turn)
 
+        # === NEW: Pokemon-specific damage features (matching reference implementation) ===
+        # Total damage dealt using Pokemon-specific tracking (more accurate than global HP drops)
+        features['p1_damage_dealt_pokemon_specific'] = float(p1_damage_dealt_total)
+        features['p2_damage_dealt_pokemon_specific'] = float(p2_damage_dealt_total)
+        features['damage_dealt_pokemon_specific_diff'] = float(p1_damage_dealt_total - p2_damage_dealt_total)
+        
+        # Team HP metrics using Pokemon-specific tracking
+        # Average HP across team members (only count Pokemon we've seen)
+        p1_team_avg_hp = float(np.mean(list(p1_pokemon_hp.values()))) if p1_pokemon_hp else 0.0
+        p2_team_avg_hp = float(np.mean(list(p2_pokemon_hp.values()))) if p2_pokemon_hp else 0.0
+        
+        features['p1_team_avg_hp_pokemon_specific'] = p1_team_avg_hp
+        features['p2_team_avg_hp_pokemon_specific'] = p2_team_avg_hp
+        features['team_avg_hp_pokemon_specific_diff'] = float(p1_team_avg_hp - p2_team_avg_hp)
+        
+        # Number of unique Pokemon seen (team diversity in battle)
+        features['p1_unique_pokemon_seen'] = int(len(p1_pokemon_hp))
+        features['p2_unique_pokemon_seen'] = int(len(p2_pokemon_hp))
+        features['unique_pokemon_seen_diff'] = int(len(p1_pokemon_hp) - len(p2_pokemon_hp))
+        
+        # Damage per Pokemon (efficiency metric)
+        p1_damage_per_pokemon = p1_damage_dealt_total / len(p1_pokemon_hp) if p1_pokemon_hp else 0.0
+        p2_damage_per_pokemon = p2_damage_dealt_total / len(p2_pokemon_hp) if p2_pokemon_hp else 0.0
+        
+        features['p1_damage_per_pokemon'] = float(p1_damage_per_pokemon)
+        features['p2_damage_per_pokemon'] = float(p2_damage_per_pokemon)
+        features['damage_per_pokemon_diff'] = float(p1_damage_per_pokemon - p2_damage_per_pokemon)
+        
+        # === NEW: EMA Damage Features ===
+        # Exponential Moving Average provides smoothed damage trends
+        features['p1_ema_damage_dealt'] = float(p1_ema_damage_dealt)
+        features['p2_ema_damage_dealt'] = float(p2_ema_damage_dealt)
+        features['ema_damage_dealt_diff'] = float(p1_ema_damage_dealt - p2_ema_damage_dealt)
+        
+        # === NEW: Fainted Pokemon Count Features ===
+        # Count of opponent Pokemon each player fainted
+        features['p1_fainted_pokemon_count'] = int(p1_fainted_pokemon_count)
+        features['p2_fainted_pokemon_count'] = int(p2_fainted_pokemon_count)
+        features['fainted_pokemon_count_diff'] = int(p1_fainted_pokemon_count - p2_fainted_pokemon_count)
+        
+        # === NEW: STAB (Same Type Attack Bonus) Features ===
+        # Track usage of moves that match Pokemon's types (get 1.5x damage bonus)
+        features['p1_stab_moves_count'] = int(p1_stab_moves_count)
+        features['p2_stab_moves_count'] = int(p2_stab_moves_count)
+        features['stab_moves_count_diff'] = int(p1_stab_moves_count - p2_stab_moves_count)
+        
+        # STAB move usage rates (efficiency metrics)
+        p1_stab_rate = p1_stab_moves_count / p1_total_move_count if p1_total_move_count > 0 else 0.0
+        p2_stab_rate = p2_stab_moves_count / p2_total_move_count if p2_total_move_count > 0 else 0.0
+        features['p1_stab_move_rate'] = float(p1_stab_rate)
+        features['p2_stab_move_rate'] = float(p2_stab_rate)
+        features['stab_move_rate_diff'] = float(p1_stab_rate - p2_stab_rate)
+        
+        # STAB damage totals (estimated additional damage from type matching)
+        features['p1_stab_damage_total'] = float(p1_stab_damage_total)
+        features['p2_stab_damage_total'] = float(p2_stab_damage_total)
+        features['stab_damage_total_diff'] = float(p1_stab_damage_total - p2_stab_damage_total)
+        
+        # === NEW: Non-STAB Damage Features ===
+        # Track usage of moves that don't match Pokemon's types (no STAB bonus)
+        features['p1_nonstab_moves_count'] = int(p1_nonstab_moves_count)
+        features['p2_nonstab_moves_count'] = int(p2_nonstab_moves_count)
+        features['nonstab_moves_count_diff'] = int(p1_nonstab_moves_count - p2_nonstab_moves_count)
+        
+        # Non-STAB move usage rates (diversity metrics)
+        p1_nonstab_rate = p1_nonstab_moves_count / p1_total_move_count if p1_total_move_count > 0 else 0.0
+        p2_nonstab_rate = p2_nonstab_moves_count / p2_total_move_count if p2_total_move_count > 0 else 0.0
+        features['p1_nonstab_move_rate'] = float(p1_nonstab_rate)
+        features['p2_nonstab_move_rate'] = float(p2_nonstab_rate)
+        features['nonstab_move_rate_diff'] = float(p1_nonstab_rate - p2_nonstab_rate)
+        
+        # Non-STAB damage totals (base damage without type matching bonus)
+        features['p1_nonstab_damage_total'] = float(p1_nonstab_damage_total)
+        features['p2_nonstab_damage_total'] = float(p2_nonstab_damage_total)
+        features['nonstab_damage_total_diff'] = float(p1_nonstab_damage_total - p2_nonstab_damage_total)
+        
+        # STAB vs Non-STAB ratio features (strategic optimization metrics)
+        p1_stab_nonstab_ratio = p1_stab_damage_total / p1_nonstab_damage_total if p1_nonstab_damage_total > 0 else 0.0
+        p2_stab_nonstab_ratio = p2_stab_damage_total / p2_nonstab_damage_total if p2_nonstab_damage_total > 0 else 0.0
+        features['p1_stab_nonstab_ratio'] = float(p1_stab_nonstab_ratio)
+        features['p2_stab_nonstab_ratio'] = float(p2_stab_nonstab_ratio)
+        features['stab_nonstab_ratio_diff'] = float(p1_stab_nonstab_ratio - p2_stab_nonstab_ratio)
+        
+        # === NEW: Total Move Count Features ===
+        # Track total number of moves used by each player
+        features['p1_total_moves_used'] = int(p1_total_move_count)
+        features['p2_total_moves_used'] = int(p2_total_move_count)
+        features['total_moves_used_diff'] = int(p1_total_move_count - p2_total_move_count)
+
+        # net damage diff 
+        features['p1_net_damage_diff'] = max(damage_by_p1, 0) - max(damage_by_p2, 0)
+        features['p2_net_damage_diff'] = max(damage_by_p2, 0) - max(damage_by_p1, 0)
+
+        # Physical and Special damage tracking by category
+        def calculate_damage_by_category(opponent_hp_by_turn, player_moves_by_turn, opponent_name_by_turn):
+            """Calculate damage dealt by physical and special moves separately"""
+            turns = sorted(opponent_hp_by_turn.keys())
+            if len(turns) < 2:
+                return 0.0, 0.0  # physical_damage, special_damage
+            
+            physical_damage = 0.0
+            special_damage = 0.0
+            prev_hp = opponent_hp_by_turn[turns[0]]
+            prev_opponent_name = opponent_name_by_turn.get(turns[0], '')
+            
+            for tt in turns[1:]:
+                cur_hp = opponent_hp_by_turn.get(tt, prev_hp)
+                cur_opponent_name = opponent_name_by_turn.get(tt, prev_opponent_name)
+                
+                # Calculate HP drop (damage dealt this turn)
+                hp_drop = float(prev_hp - cur_hp)
+                
+                # Only count positive HP drops (actual damage)
+                if hp_drop > 0:
+                    # Check if opponent switched (damage might be residual)
+                    opponent_switched = (prev_opponent_name != cur_opponent_name and 
+                                       prev_opponent_name != '' and cur_opponent_name != '')
+                    
+                    # Get the move used by the attacking player this turn
+                    move_info = player_moves_by_turn.get(tt)
+                    move_category = 'unknown'
+                    
+                    if move_info and isinstance(move_info, dict):
+                        move_category = str(move_info.get('category', '')).lower()
+                    
+                    # Attribute damage based on move category
+                    # If opponent switched, treat as indirect/residual damage (distribute proportionally)
+                    if opponent_switched:
+                        # Distribute residual damage proportionally to existing ratios
+                        # For simplicity, split evenly if we can't determine category
+                        physical_damage += hp_drop * 0.5
+                        special_damage += hp_drop * 0.5
+                    elif move_category == 'physical':
+                        physical_damage += hp_drop
+                    elif move_category == 'special':
+                        special_damage += hp_drop
+                    else:
+                        # Unknown category (status moves, hazards, etc.) - distribute evenly
+                        physical_damage += hp_drop * 0.5
+                        special_damage += hp_drop * 0.5
+                
+                prev_hp = cur_hp
+                prev_opponent_name = cur_opponent_name
+            
+            return float(physical_damage), float(special_damage)
+
+        # Calculate physical and special damage for both players
+        p1_phys_dmg, p1_spec_dmg = calculate_damage_by_category(p2_hp_by_turn, p1_move_by_turn, p2_name_by_turn)
+        p2_phys_dmg, p2_spec_dmg = calculate_damage_by_category(p1_hp_by_turn, p2_move_by_turn, p1_name_by_turn)
+
+        # Physical and Special damage features
+        features['p1_physical_damage'] = p1_phys_dmg
+        features['p1_special_damage'] = p1_spec_dmg
+        features['p2_physical_damage'] = p2_phys_dmg
+        features['p2_special_damage'] = p2_spec_dmg
+        
+        # Physical and Special damage differentials
+        features['physical_damage_diff'] = p1_phys_dmg - p2_phys_dmg
+        features['special_damage_diff'] = p1_spec_dmg - p2_spec_dmg
+
         # Number of switches: count changes in active pokemon name across turns
         def count_switches(name_by_turn):
             turns = sorted(name_by_turn.keys())
@@ -1988,6 +2212,38 @@ def create_simple_features(data):
 
         features['p1_switches'] = count_switches(p1_name_by_turn)
         features['p2_switches'] = count_switches(p2_name_by_turn)
+
+        # Phase-specific switches: intro (1-9), mid (10-19), endgame (20-30)
+        def count_switches_phase(name_by_turn, start_turn, end_turn):
+            """Count switches within a specific turn range"""
+            turns = sorted([t for t in name_by_turn.keys() if start_turn <= t <= end_turn])
+            if not turns:
+                return 0
+            switches = 0
+            prev = name_by_turn.get(turns[0], '') if turns else ''
+            for tt in turns[1:]:
+                cur = name_by_turn.get(tt, prev)
+                if cur != prev and cur != '' and prev != '':
+                    switches += 1
+                prev = cur
+            return int(switches)
+
+        # Intro phase switches (turns 1-9)
+        features['p1_switches_intro'] = count_switches_phase(p1_name_by_turn, 1, 9)
+        features['p2_switches_intro'] = count_switches_phase(p2_name_by_turn, 1, 9)
+        
+        # Mid phase switches (turns 10-19)
+        features['p1_switches_mid'] = count_switches_phase(p1_name_by_turn, 10, 19)
+        features['p2_switches_mid'] = count_switches_phase(p2_name_by_turn, 10, 19)
+        
+        # Endgame phase switches (turns 20-30)
+        features['p1_switches_endgame'] = count_switches_phase(p1_name_by_turn, 20, 30)
+        features['p2_switches_endgame'] = count_switches_phase(p2_name_by_turn, 20, 30)
+
+        # Phase switch differentials
+        features['diff_switches_intro'] = features['p1_switches_intro'] - features['p2_switches_intro']
+        features['diff_switches_mid'] = features['p1_switches_mid'] - features['p2_switches_mid'] 
+        features['diff_switches_endgame'] = features['p1_switches_endgame'] - features['p2_switches_endgame']
         
         # === NEW: Battle Pace Index ===
         # Measures if battle is hyper offense (high damage, few switches) or stall (low damage, many switches)
@@ -2116,10 +2372,8 @@ def create_simple_features(data):
             return threat_by_turn
 
         p1_threats = compute_turn_threat(p1_name_by_turn, p1_type_map, p2_type_map if p2_team else {}, set(), p2_types)
-        p2_threats = compute_turn_threat(p2_name_by_turn, p2_type_map, p1_type_map if p1_team else {}, set(), p1_types)
 
         features['p1_avg_threat_score'] = float(np.mean(p1_threats)) if p1_threats else 1.0
-        # features['p2_avg_threat_score'] = float(np.mean(p2_threats)) if p2_threats else 1.0
 
         # === NEW: Entry Hazard Features ===
         # Calculate hazard uptime (turns hazards were active)
@@ -2228,10 +2482,6 @@ def create_simple_features(data):
         features['p2_lovelykiss_usage'] = int(p2_lovelykiss_usage)
         features['lovelykiss_usage_diff'] = int(p1_lovelykiss_usage - p2_lovelykiss_usage)
         
-        features['p1_wrap_usage'] = int(p1_wrap_usage)
-        features['p2_wrap_usage'] = int(p2_wrap_usage)
-        features['wrap_usage_diff'] = int(p1_wrap_usage - p2_wrap_usage)
-        
         features['p1_softboiled_usage'] = int(p1_softboiled_usage)
         features['p2_softboiled_usage'] = int(p2_softboiled_usage)
         features['softboiled_usage_diff'] = int(p1_softboiled_usage - p2_softboiled_usage)
@@ -2247,51 +2497,15 @@ def create_simple_features(data):
         features['p1_icebeam_usage'] = int(p1_icebeam_usage)
         features['p2_icebeam_usage'] = int(p2_icebeam_usage)
         features['icebeam_usage_diff'] = int(p1_icebeam_usage - p2_icebeam_usage)
-        
-        features['p1_drillpeck_usage'] = int(p1_drillpeck_usage)
-        features['p2_drillpeck_usage'] = int(p2_drillpeck_usage)
-        features['drillpeck_usage_diff'] = int(p1_drillpeck_usage - p2_drillpeck_usage)
-        
-        features['p1_counter_usage'] = int(p1_counter_usage)
-        features['p2_counter_usage'] = int(p2_counter_usage)
-        features['counter_usage_diff'] = int(p1_counter_usage - p2_counter_usage)
-        
-        features['p1_clamp_usage'] = int(p1_clamp_usage)
-        features['p2_clamp_usage'] = int(p2_clamp_usage)
-        features['clamp_usage_diff'] = int(p1_clamp_usage - p2_clamp_usage)
-        
+
         features['p1_earthquake_usage'] = int(p1_earthquake_usage)
         features['p2_earthquake_usage'] = int(p2_earthquake_usage)
         features['earthquake_usage_diff'] = int(p1_earthquake_usage - p2_earthquake_usage)
-        
-        features['p1_slash_usage'] = int(p1_slash_usage)
-        features['p2_slash_usage'] = int(p2_slash_usage)
-        features['slash_usage_diff'] = int(p1_slash_usage - p2_slash_usage)
-        
-        features['p1_stunspore_usage'] = int(p1_stunspore_usage)
-        features['p2_stunspore_usage'] = int(p2_stunspore_usage)
-        features['stunspore_usage_diff'] = int(p1_stunspore_usage - p2_stunspore_usage)
-        
+
         features['p1_seismictoss_usage'] = int(p1_seismictoss_usage)
         features['p2_seismictoss_usage'] = int(p2_seismictoss_usage)
         features['seismictoss_usage_diff'] = int(p1_seismictoss_usage - p2_seismictoss_usage)
-        
-        features['p1_surf_usage'] = int(p1_surf_usage)
-        features['p2_surf_usage'] = int(p2_surf_usage)
-        features['surf_usage_diff'] = int(p1_surf_usage - p2_surf_usage)
-        
-        features['p1_nightshade_usage'] = int(p1_nightshade_usage)
-        features['p2_nightshade_usage'] = int(p2_nightshade_usage)
-        features['nightshade_usage_diff'] = int(p1_nightshade_usage - p2_nightshade_usage)
-        
-        features['p1_razorleaf_usage'] = int(p1_razorleaf_usage)
-        features['p2_razorleaf_usage'] = int(p2_razorleaf_usage)
-        features['razorleaf_usage_diff'] = int(p1_razorleaf_usage - p2_razorleaf_usage)
-        
-        features['p1_doublekick_usage'] = int(p1_doublekick_usage)
-        features['p2_doublekick_usage'] = int(p2_doublekick_usage)
-        features['doublekick_usage_diff'] = int(p1_doublekick_usage - p2_doublekick_usage)
-        
+
         features['p1_toxic_usage'] = int(p1_toxic_usage)
         features['p2_toxic_usage'] = int(p2_toxic_usage)
         features['toxic_usage_diff'] = int(p1_toxic_usage - p2_toxic_usage)
@@ -2299,30 +2513,6 @@ def create_simple_features(data):
         features['p1_confuseray_usage'] = int(p1_confuseray_usage)
         features['p2_confuseray_usage'] = int(p2_confuseray_usage)
         features['confuseray_usage_diff'] = int(p1_confuseray_usage - p2_confuseray_usage)
-        
-        features['p1_amnesia_usage'] = int(p1_amnesia_usage)
-        features['p2_amnesia_usage'] = int(p2_amnesia_usage)
-        features['amnesia_usage_diff'] = int(p1_amnesia_usage - p2_amnesia_usage)
-        
-        features['p1_doubleedge_usage'] = int(p1_doubleedge_usage)
-        features['p2_doubleedge_usage'] = int(p2_doubleedge_usage)
-        features['doubleedge_usage_diff'] = int(p1_doubleedge_usage - p2_doubleedge_usage)
-        
-        features['p1_rockslide_usage'] = int(p1_rockslide_usage)
-        features['p2_rockslide_usage'] = int(p2_rockslide_usage)
-        features['rockslide_usage_diff'] = int(p1_rockslide_usage - p2_rockslide_usage)
-        
-        features['p1_supersonic_usage'] = int(p1_supersonic_usage)
-        features['p2_supersonic_usage'] = int(p2_supersonic_usage)
-        features['supersonic_usage_diff'] = int(p1_supersonic_usage - p2_supersonic_usage)
-        
-        features['p1_sweetkiss_usage'] = int(p1_sweetkiss_usage)
-        features['p2_sweetkiss_usage'] = int(p2_sweetkiss_usage)
-        features['sweetkiss_usage_diff'] = int(p1_sweetkiss_usage - p2_sweetkiss_usage)
-        
-        features['p1_dizzypunch_usage'] = int(p1_dizzypunch_usage)
-        features['p2_dizzypunch_usage'] = int(p2_dizzypunch_usage)
-        features['dizzypunch_usage_diff'] = int(p1_dizzypunch_usage - p2_dizzypunch_usage)
         
         # === NEW: Predictive Switch Features ===
         # Measures player skill in anticipating opponent moves and switching defensively
@@ -2356,7 +2546,69 @@ def create_simple_features(data):
         features['p2_moves_normal_total'] = int(cum.get('p2_normal', 0))
         features['p2_moves_notvery_total'] = int(cum.get('p2_notvery', 0))
 
-        # Status infliction counts: count transitions where opponent status changes to a non-'nostatus' value
+        # Status infliction counts: Pokemon-specific tracking like the reference implementation
+        def count_pokemon_specific_inflictions(status_by_turn, name_by_turn, player_name):
+            """Count status inflictions per Pokemon (nostatus -> status transitions only)"""
+            turns = sorted(set(status_by_turn.keys()) & set(name_by_turn.keys()))
+            if not turns:
+                return {
+                    'status_inflicted': 0,
+                    'status_inflicted_brn': 0,
+                    'status_inflicted_psn': 0,
+                    'status_inflicted_tox': 0,
+                    'status_inflicted_par': 0,
+                    'status_inflicted_slp': 0,
+                    'status_inflicted_frz': 0,
+                    'status_inflicted_conf': 0
+                }
+            
+            # Track last known status for each Pokemon
+            opponent_last_status = {}
+            infliction_counts = {
+                'status_inflicted': 0,
+                'status_inflicted_brn': 0,
+                'status_inflicted_psn': 0,
+                'status_inflicted_tox': 0,
+                'status_inflicted_par': 0,
+                'status_inflicted_slp': 0,
+                'status_inflicted_frz': 0,
+                'status_inflicted_conf': 0
+            }
+            
+            for tt in turns:
+                pkmn_name = name_by_turn.get(tt, '')
+                current_status = status_by_turn.get(tt, 'nostatus') or 'nostatus'
+                
+                # Check if this Pokemon went from nostatus to having a status
+                if (pkmn_name and current_status != 'nostatus' and 
+                    opponent_last_status.get(pkmn_name, 'nostatus') == 'nostatus'):
+                    
+                    infliction_counts['status_inflicted'] += 1
+                    
+                    # Count by specific status type
+                    st = current_status.lower()
+                    if st in ['brn', 'psn', 'tox', 'par', 'slp', 'frz']:
+                        infliction_counts[f'status_inflicted_{st}'] += 1
+                
+                # Update last known status for this Pokemon
+                if pkmn_name:
+                    opponent_last_status[pkmn_name] = current_status
+            
+            return infliction_counts
+        
+        # Count Pokemon-specific status inflictions for both players
+        # P1 inflicting status on P2's Pokemon
+        p1_status_inflicted = count_pokemon_specific_inflictions(p2_status_by_turn, p2_name_by_turn, 'p1')
+        # P2 inflicting status on P1's Pokemon  
+        p2_status_inflicted = count_pokemon_specific_inflictions(p1_status_by_turn, p1_name_by_turn, 'p2')
+        
+        # Add Pokemon-specific status infliction features
+        for key in p1_status_inflicted.keys():
+            features[f'p1_{key}'] = int(p1_status_inflicted[key])
+            features[f'p2_{key}'] = int(p2_status_inflicted[key])
+            features[f'{key}_diff'] = int(p1_status_inflicted[key] - p2_status_inflicted[key])
+
+        # Legacy simple status infliction counting (for compatibility)
         def count_inflictions(status_by_turn):
             turns = sorted(status_by_turn.keys())
             if not turns:
@@ -2370,9 +2622,40 @@ def create_simple_features(data):
                 prev = cur
             return int(inf)
 
-        # p1_inflicts = times p2 status changed (inflicted by p1)
+        # p1_inflicts = times p2 status changed (inflicted by p1) - legacy features
         features['p1_status_inflictions'] = count_inflictions(p2_status_by_turn)
         features['p2_status_inflictions'] = count_inflictions(p1_status_by_turn)
+
+        # Status infliction counts by specific status type
+        def count_inflictions_by_status(status_by_turn):
+            """Count inflictions for each specific status type"""
+            turns = sorted(status_by_turn.keys())
+            status_types = ['brn', 'psn', 'tox', 'par', 'slp', 'frz']
+            infliction_counts = {status: 0 for status in status_types}
+            
+            if not turns:
+                return infliction_counts
+            
+            prev = status_by_turn.get(turns[0], 'nostatus')
+            for tt in turns[1:]:
+                cur = status_by_turn.get(tt, prev)
+                # Check if status changed to one of our tracked statuses
+                if cur != prev and cur in status_types:
+                    infliction_counts[cur] += 1
+                prev = cur
+                
+            return infliction_counts
+
+        # Count specific status inflictions for both players
+        p1_status_inflicts = count_inflictions_by_status(p2_status_by_turn)  # P1 inflicting on P2
+        p2_status_inflicts = count_inflictions_by_status(p1_status_by_turn)   # P2 inflicting on P1
+        
+        # Add individual status infliction features
+        status_types = ['par', 'slp', 'frz']
+        for status in status_types:
+            features[f'p1_{status}_inflictions'] = int(p1_status_inflicts[status])
+            features[f'p2_{status}_inflictions'] = int(p2_status_inflicts[status])
+            features[f'{status}_inflictions_diff'] = int(p1_status_inflicts[status] - p2_status_inflicts[status])
 
         # --- Derived ratio features ---
         # Use a small epsilon to avoid division by zero
@@ -2413,6 +2696,9 @@ def create_simple_features(data):
         features['p1_late_game_damage'] = p1_late_dmg
         features['p2_late_game_damage'] = p2_late_dmg
         features['late_game_damage_efficiency_ratio'] = p1_late_dmg / (p2_late_dmg + eps)
+        
+        # Endgame damage differential (turns 20-30)
+        features['diff_damage_dealt_endgame'] = p1_late_dmg - p2_late_dmg
         
         # Late-game status inflictions (turns 20-30 only)
         def count_inflictions_late_game(status_by_turn, start_turn=20, end_turn=30):
@@ -2547,16 +2833,7 @@ def create_simple_features(data):
         features['p1_status_immediately_after_switch'] = count_status_after_switch(p2_status_by_turn, p2_name_by_turn)
         # P2 inflicting status on P1 after P1 switches
         features['p2_status_immediately_after_switch'] = count_status_after_switch(p1_status_by_turn, p1_name_by_turn)
-        
-        # Derived timing features
-        # Early status pressure: did player inflict status in first 30% of battle?
-        features['p1_early_status_pressure'] = int(p1_status_timing['earliest_infliction_turn'] < 0.3 and p1_status_timing['earliest_infliction_turn'] > 0)
-        features['p2_early_status_pressure'] = int(p2_status_timing['earliest_infliction_turn'] < 0.3 and p2_status_timing['earliest_infliction_turn'] > 0)
-        
-        # Late status clutch: did player inflict status in last 30% of battle?
-        features['p1_late_status_clutch'] = int(p1_status_timing['latest_infliction_turn'] > 0.7)
-        features['p2_late_status_clutch'] = int(p2_status_timing['latest_infliction_turn'] > 0.7)
-        
+
         # Status timing difference: who inflicted status earlier in the battle?
         # Negative = P1 inflicted earlier (offensive advantage)
         # Positive = P2 inflicted earlier
@@ -2758,6 +3035,7 @@ def create_simple_features(data):
         all_types = ['normal', 'fire', 'water', 'electric', 'grass', 'ice', 'fighting', 'poison', 
                      'ground', 'flying', 'psychic', 'bug', 'rock', 'ghost', 'dragon', 'dark', 'steel', 'fairy']
         
+
         def calculate_type_coverage(team):
             """Calculate how many types the team can hit super-effectively"""
             if not team:
@@ -3065,271 +3343,9 @@ def create_simple_features(data):
             p2_hp_by_turn, p1_hp_by_turn, features.get('p2_total_damage_dealt_est', 0)
         )
 
-        # ============================================
-        # === PRIMARY THREAT FEATURES ===
-        # ============================================
-        # Aggregate primary threat tracking data
-        # Get HP at final turn (turn 30 or last recorded turn)
-        if p1_primary_threat_hp_by_turn:
-            last_recorded_turn = max(p1_primary_threat_hp_by_turn.keys())
-            p1_primary_threat_final_hp = p1_primary_threat_hp_by_turn[last_recorded_turn]
-        else:
-            p1_primary_threat_final_hp = 0.0  # Never appeared
-        
-        if p2_primary_threat_hp_by_turn:
-            last_recorded_turn = max(p2_primary_threat_hp_by_turn.keys())
-            p2_primary_threat_final_hp = p2_primary_threat_hp_by_turn[last_recorded_turn]
-        else:
-            p2_primary_threat_final_hp = 0.0
-        
-        features['p1_primary_threat_hp_at_turn_30'] = float(p1_primary_threat_final_hp)
-        # features['p2_primary_threat_hp_at_turn_30'] = float(p2_primary_threat_final_hp)
-        features['primary_threat_hp_diff'] = float(p1_primary_threat_final_hp - p2_primary_threat_final_hp)
-        
-        # Faint status (binary)
-        features['p1_primary_threat_has_fainted'] = int(p1_primary_threat_has_fainted)
-        # features['p2_primary_threat_has_fainted'] = int(p2_primary_threat_has_fainted)
-        
-        features['primary_threat_faint_diff'] = int(p2_primary_threat_has_fainted) - int(p1_primary_threat_has_fainted)
-        
-        # Faint turn (1-30 if fainted, 31 if survived)
-        features['p1_primary_threat_faint_turn'] = int(p1_primary_threat_faint_turn)
-        # features['p2_primary_threat_faint_turn'] = int(p2_primary_threat_faint_turn)
-        features['primary_threat_faint_turn_diff'] = int(p1_primary_threat_faint_turn - p2_primary_threat_faint_turn)
-        
         # Survival advantage: if P1's threat survived longer (higher faint turn = better)
         # features['p1_threat_survival_advantage'] = int(p1_primary_threat_faint_turn > p2_primary_threat_faint_turn)
-        
-        # ============================================
-        # === POKEMON IDENTITY FEATURES (NEW) ===
-        # ============================================
-        # Extract Pokemon names from teams
-        p1_pokemon_names = [p.get('name', '').lower() for p in p1_team if p.get('name')]
-        p2_lead_name = p2_lead.get('name', '').lower() if p2_lead else ''
-        
-        # Top Pokemon in Gen 1 RBY OU meta
-        top_pokemon = [
-            'chansey', 'tauros', 'exeggutor', 'snorlax', 'alakazam', 'starmie',
-            'jynx', 'gengar', 'zapdos', 'rhydon', 'cloyster', 'jolteon',
-            'golem', 'lapras', 'slowbro', 'articuno', 'victreebel', 'dragonite',
-            'persian', 'charizard'
-        ]
-        
-        # 2. Tier counts
-        top_tier_s = ['tauros', 'snorlax', 'chansey', 'exeggutor', 'alakazam', 'starmie']
-        top_tier_a = ['jynx', 'gengar', 'zapdos', 'rhydon', 'cloyster']
-        
-        features['p1_s_tier_count'] = sum(1 for p in top_tier_s if p in p1_pokemon_names)
-        features['p1_a_tier_count'] = sum(1 for p in top_tier_a if p in p1_pokemon_names)
-        features['p2_lead_is_s_tier'] = int(p2_lead_name in top_tier_s)
-        features['p2_lead_is_a_tier'] = int(p2_lead_name in top_tier_a)
-        
-        # 3. Role counts
-        sweepers = ['alakazam', 'starmie', 'tauros', 'jynx', 'jolteon', 'gengar', 'zapdos']
-        walls = ['chansey', 'snorlax', 'exeggutor', 'lapras', 'slowbro', 'cloyster']
-        
-        features['p1_sweeper_count'] = sum(1 for p in sweepers if p in p1_pokemon_names)
-        features['p1_wall_count'] = sum(1 for p in walls if p in p1_pokemon_names)
-        features['p2_lead_is_sweeper'] = int(p2_lead_name in sweepers)
-        features['p2_lead_is_wall'] = int(p2_lead_name in walls)
-        
-        # 5. Team synergy features
-        has_tauros = 'tauros' in p1_pokemon_names
-        has_snorlax = 'snorlax' in p1_pokemon_names
-        has_chansey = 'chansey' in p1_pokemon_names
-        has_exeggutor = 'exeggutor' in p1_pokemon_names
-        has_alakazam = 'alakazam' in p1_pokemon_names
-        has_starmie = 'starmie' in p1_pokemon_names
-        
-        features['p1_has_big3_core'] = int(has_tauros and has_snorlax and (has_chansey or has_exeggutor))
-        features['p1_has_psychic_core'] = int(has_alakazam and has_starmie and has_exeggutor)
-        
-        # Count psychic-type Pokemon (proxy for standard/offensive teams)
-        psychic_pokemon = ['alakazam', 'exeggutor', 'starmie', 'jynx', 'abra', 'kadabra', 'drowzee', 'hypno', 'slowpoke', 'slowbro', 'mewtwo', 'mew']
-        p1_psychic_count = sum(1 for p in psychic_pokemon if p in p1_pokemon_names)
-        features['p1_psychic_type_count'] = p1_psychic_count
-        
-        # Standard team pattern: teams with 2+ psychic types (Big 3 special attacker core)
-        p1_is_standard_team = p1_psychic_count >= 2
-        
-        # Problematic P2 leads vs standard teams (higher misprediction rates)
-        problematic_leads = ['alakazam', 'jynx', 'starmie']
-        features['psychic_p2_vs_standard_p1'] = int(p2_lead_name in problematic_leads and p1_is_standard_team)
-        
-        # Individual features for each problematic lead
-        features['alakazam_p2_vs_standard_p1'] = int(p2_lead_name == 'alakazam' and p1_is_standard_team)
-        features['jynx_p2_vs_standard_p1'] = int(p2_lead_name == 'jynx' and p1_is_standard_team)
-        features['starmie_p2_vs_standard_p1'] = int(p2_lead_name == 'starmie' and p1_is_standard_team)
-        
-        # 6. Speed control
-        fast_pokemon = ['alakazam', 'starmie', 'jolteon', 'tauros', 'jynx', 'persian']
-        fast_count = sum(1 for p in fast_pokemon if p in p1_pokemon_names)
-        features['p1_speed_control_count'] = fast_count
-        features['p2_lead_outspeeds_team'] = int(p2_lead_name in fast_pokemon and fast_count == 0)
-        
-        # 7. Lead quality
-        common_leads = ['starmie', 'alakazam', 'jynx', 'gengar', 'tauros', 'exeggutor']
-        features['p2_lead_is_common'] = int(p2_lead_name in common_leads)
-        
-        # 8. Specific matchup features (Jynx vs Alakazam)
-        # Check actual Pokemon that appeared in battle from timeline (not just team composition)
-        p1_pokemon_seen = set()
-        p2_pokemon_seen = set()
-        
-        # Collect all Pokemon names that appeared in battle timeline
-        for t in range(1, 31):  # Check turns 1-30
-            if t in p1_name_by_turn and p1_name_by_turn[t]:
-                p1_pokemon_seen.add(p1_name_by_turn[t].lower())
-            if t in p2_name_by_turn and p2_name_by_turn[t]:
-                p2_pokemon_seen.add(p2_name_by_turn[t].lower())
-        
-        # Jynx vs Alakazam matchups (psychic type speed tier battles)
-        p1_used_jynx = 'jynx' in p1_pokemon_seen
-        p1_used_alakazam = 'alakazam' in p1_pokemon_seen
-        p2_used_jynx = 'jynx' in p2_pokemon_seen
-        p2_used_alakazam = 'alakazam' in p2_pokemon_seen
-        
-        # P1 Jynx vs P2 Alakazam (P1 has speed advantage, both are psychic sweepers)
-        features['p1_jynx_vs_p2_alakazam'] = int(p1_used_jynx and p2_used_alakazam)
-        
-        # P1 Alakazam vs P2 Jynx (P2 has speed advantage) 
-        features['p1_alakazam_vs_p2_jynx'] = int(p1_used_alakazam and p2_used_jynx)
-        
-        # 8.5. Advanced Pokemon Matchup Features
-        # Based on battle analysis - most dominant, challenging, and favorable matchups
-        
-        # Most DOMINANT direct matchups for P1 (high win rates)
-        p1_used_gengar = 'gengar' in p1_pokemon_seen
-        p2_used_dragonite = 'dragonite' in p2_pokemon_seen
-        p2_used_charizard = 'charizard' in p2_pokemon_seen
-        p1_used_golem = 'golem' in p1_pokemon_seen
-        p2_used_jolteon = 'jolteon' in p2_pokemon_seen
-        p1_used_starmie = 'starmie' in p1_pokemon_seen
-        p1_used_exeggutor = 'exeggutor' in p1_pokemon_seen
-        p2_used_slowbro = 'slowbro' in p2_pokemon_seen
-        
-        # Top dominant matchups (>65% P1 win rate with good sample size)
-        features['p1_alakazam_vs_p2_charizard'] = int(p1_used_alakazam and p2_used_charizard)  # 82.7%
-        features['p1_gengar_vs_p2_dragonite'] = int(p1_used_gengar and p2_used_dragonite)    # 81.6%
-        features['p1_golem_vs_p2_jolteon'] = int(p1_used_golem and p2_used_jolteon)          # 69.0%
-        features['p1_starmie_vs_p2_dragonite'] = int(p1_used_starmie and p2_used_dragonite)  # 68.8%
-        features['p1_exeggutor_vs_p2_slowbro'] = int(p1_used_exeggutor and p2_used_slowbro)  # 67.7%
-        
-        # Most CHALLENGING direct matchups for P1 (low win rates)
-        p2_used_gengar = 'gengar' in p2_pokemon_seen
-        p1_used_dragonite = 'dragonite' in p1_pokemon_seen
-        p1_used_slowbro = 'slowbro' in p1_pokemon_seen
-        p2_used_rhydon = 'rhydon' in p2_pokemon_seen
-        p1_used_lapras = 'lapras' in p1_pokemon_seen
-        p2_used_zapdos = 'zapdos' in p2_pokemon_seen
-        
-        # Top challenging matchups (<30% P1 win rate with good sample size)
-        features['p1_dragonite_vs_p2_gengar'] = int(p1_used_dragonite and p2_used_gengar)    # 13.4%
-        features['p1_slowbro_vs_p2_rhydon'] = int(p1_used_slowbro and p2_used_rhydon)        # 20.7%
-        features['p1_lapras_vs_p2_jolteon'] = int(p1_used_lapras and p2_used_jolteon)        # 25.8%
-        features['p1_slowbro_vs_p2_zapdos'] = int(p1_used_slowbro and p2_used_zapdos)        # 27.1%
-        
-        # Most FAVORABLE team presence matchups for P1 (when both Pokemon are on teams)
-        p1_used_cloyster = 'cloyster' in p1_pokemon_seen
-        
-        # Top favorable team matchups (>65% P1 win rate with 100+ battles)
-        features['p1_starmie_vs_p2_dragonite_team'] = int(p1_used_starmie and p2_used_dragonite)  # 69.9%
-        features['p1_cloyster_vs_p2_rhydon_team'] = int(p1_used_cloyster and p2_used_rhydon)      # 67.6%
-        features['p1_starmie_vs_p2_slowbro_team'] = int(p1_used_starmie and p2_used_slowbro)      # 67.2%
-        features['p1_cloyster_vs_p2_slowbro_team'] = int(p1_used_cloyster and p2_used_slowbro)    # 66.9%
-        features['p1_jynx_vs_p2_slowbro_team'] = int(p1_used_jynx and p2_used_slowbro)            # 66.4%
-        
-        # Aggregate matchup advantage features
-        dominant_matchups = [
-            features['p1_alakazam_vs_p2_charizard'],
-            features['p1_gengar_vs_p2_dragonite'],
-            features['p1_golem_vs_p2_jolteon'],
-            features['p1_starmie_vs_p2_dragonite'],
-            features['p1_exeggutor_vs_p2_slowbro']
-        ]
-        
-        challenging_matchups = [
-            features['p1_dragonite_vs_p2_gengar'],
-            features['p1_slowbro_vs_p2_rhydon'],
-            features['p1_lapras_vs_p2_jolteon'],
-            features['p1_slowbro_vs_p2_zapdos']
-        ]
-        
-        favorable_team_matchups = [
-            features['p1_starmie_vs_p2_dragonite_team'],
-            features['p1_cloyster_vs_p2_rhydon_team'],
-            features['p1_starmie_vs_p2_slowbro_team'],
-            features['p1_cloyster_vs_p2_slowbro_team'],
-            features['p1_jynx_vs_p2_slowbro_team']
-        ]
-        
-        # Count and ratio features
-        features['p1_dominant_matchup_count'] = sum(dominant_matchups)
-        features['p1_challenging_matchup_count'] = sum(challenging_matchups)
-        features['p1_favorable_team_matchup_count'] = sum(favorable_team_matchups)
-        
-        total_special_matchups = sum(dominant_matchups) + sum(challenging_matchups) + sum(favorable_team_matchups)
-        if total_special_matchups > 0:
-            features['p1_matchup_advantage_ratio'] = (sum(dominant_matchups) + sum(favorable_team_matchups)) / total_special_matchups
-        else:
-            features['p1_matchup_advantage_ratio'] = 0.5  # Neutral when no special matchups
-        
-        # 9. Team Composition Features (High/Low Performance Teams)
-        # Based on win rate analysis from 30+ battle teams
-        
-        def get_team_composition(team_details):
-            """Get normalized team composition as sorted tuple"""
-            if not team_details:
-                return tuple()
-            pokemon_names = []
-            for pokemon in team_details:
-                name = pokemon.get('name')
-                if name:
-                    pokemon_names.append(name.lower())
-            return tuple(sorted(pokemon_names))
-        
-        # Get P1 team composition
-        p1_team = get_team_composition(battle.get('p1_team_details', []))
-        
-        # High-performing teams (>60% win rate)
-        high_perf_teams = [
-            tuple(sorted(['alakazam', 'chansey', 'exeggutor', 'rhydon', 'snorlax', 'starmie'])),  # 93.0%
-            tuple(sorted(['alakazam', 'exeggutor', 'gengar', 'jolteon', 'rhydon', 'tauros'])),    # 82.1%
-            tuple(sorted(['alakazam', 'articuno', 'cloyster', 'exeggutor', 'golem', 'tauros'])), # 76.2%
-            tuple(sorted(['chansey', 'cloyster', 'exeggutor', 'jynx', 'snorlax', 'tauros'])),     # 72.2%
-            # Additional teams (37.0% - 35.6% win rate - moving from low to high performance)
-            tuple(sorted(['alakazam', 'chansey', 'rhydon', 'snorlax', 'starmie', 'tauros'])),    # 37.0%
-            tuple(sorted(['chansey', 'jolteon', 'jynx', 'snorlax', 'starmie', 'tauros'])),       # 36.8%
-            tuple(sorted(['chansey', 'exeggutor', 'golem', 'lapras', 'starmie', 'tauros'])),     # 36.4%
-            tuple(sorted(['chansey', 'exeggutor', 'golem', 'snorlax', 'starmie', 'tauros'])),    # 36.0%
-            tuple(sorted(['chansey', 'exeggutor', 'jynx', 'slowbro', 'snorlax', 'tauros'])),     # 35.6%
-            tuple(sorted(['alakazam', 'chansey', 'exeggutor', 'slowbro', 'snorlax', 'tauros']))  # 35.6%
-        ]
-        
-        # Low-performing teams (<35% win rate - keeping only the truly worst performers)
-        low_perf_teams = [
-            tuple(sorted(['chansey', 'gengar', 'snorlax', 'starmie', 'tauros', 'zapdos'])),      # 29.8%
-            tuple(sorted(['chansey', 'exeggutor', 'golem', 'jynx', 'snorlax', 'tauros'])),      # 31.0%
-            tuple(sorted(['alakazam', 'chansey', 'exeggutor', 'golem', 'snorlax', 'tauros'])),  # 34.7%
-            tuple(sorted(['alakazam', 'chansey', 'gengar', 'snorlax', 'starmie', 'tauros']))    # 35.2%
-        ]
-        
-        # P1 team performance indicators
-        features['p1_high_performance_team'] = int(p1_team in high_perf_teams)
-        features['p1_low_performance_team'] = int(p1_team in low_perf_teams)
-        
-        # Specific high-performing team indicators
-        features['p1_team_alakazam_chansey_rhydon_starmie'] = int(p1_team == high_perf_teams[0])  # Best team
-        features['p1_team_alakazam_gengar_jolteon_rhydon'] = int(p1_team == high_perf_teams[1])   # 2nd best
-        features['p1_team_alakazam_articuno_cloyster_golem'] = int(p1_team == high_perf_teams[2]) # 3rd best
-        features['p1_team_chansey_cloyster_jynx_tauros'] = int(p1_team == high_perf_teams[3])     # 4th best
-        
-        # Specific low-performing team indicators
-        features['p1_team_chansey_gengar_zapdos'] = int(p1_team == low_perf_teams[0])             # Worst team
-        features['p1_team_chansey_golem_jynx'] = int(p1_team == low_perf_teams[1])                # 2nd worst
-        features['p1_team_alakazam_chansey_golem'] = int(p1_team == low_perf_teams[2])            # 3rd worst
-        features['p1_team_alakazam_gengar_starmie'] = int(p1_team == low_perf_teams[3])           # 4th worst
-        
+    
         # ============================================
         # === POKEMON META SCORING SYSTEM ===
         # ============================================
@@ -3413,8 +3429,6 @@ def create_simple_features(data):
         features['p1_meta_score_retention_rate'] = (features['p1_remaining_meta_score'] / total_team_score) if total_team_score > 0 else 1.0
         
         # Team composition quality indicators
-        features['p1_has_s_tier_pokemon'] = int(any(meta_score_map.get(pokemon.get('name', '').lower(), 0) >= 90 
-                                                   for pokemon in p1_team_details))
         features['p1_s_tier_pokemon_count'] = sum(1 for pokemon in p1_team_details 
                                                  if meta_score_map.get(pokemon.get('name', '').lower(), 0) >= 90)
         features['p1_top_tier_pokemon_count'] = sum(1 for pokemon in p1_team_details 
@@ -3539,61 +3553,31 @@ def create_simple_features(data):
             return pokemon_list
         
         # Core strategic features
-        features['p1_has_setup_sweeper'] = int(has_moves_from_category(p1_team_movesets, SETUP_MOVES))
         features['p1_recovery_users_remaining'] = count_pokemon_with_moves(p1_team_movesets, RECOVERY_MOVES)
-        features['p1_has_exploder_available'] = int(has_moves_from_category(p1_team_movesets, GAME_CHANGING_SACRIFICE_MOVES))
         features['p1_status_threat_count'] = count_pokemon_with_moves(p1_team_movesets, HIGH_PRIORITY_STATUS_MOVES)
-        features['p1_trapping_users'] = count_pokemon_with_moves(p1_team_movesets, TRAPPING_MOVES)
-        features['p1_defensive_support_count'] = count_pokemon_with_moves(p1_team_movesets, DEFENSIVE_MOVES)
         
         # Advanced strategic features - Survival tracking by turn 30
         setup_sweepers = get_pokemon_with_moves(p1_team_movesets, SETUP_MOVES)
         recovery_users = get_pokemon_with_moves(p1_team_movesets, RECOVERY_MOVES)
-        exploders = get_pokemon_with_moves(p1_team_movesets, GAME_CHANGING_SACRIFICE_MOVES)
-        
+
         # Track which strategic Pokemon are still alive at turn 30
-        features['p1_setup_sweeper_is_alive'] = 0
+        p1_setup_sweeper_is_alive = 0
         features['p1_recovery_users_alive'] = 0
-        features['p1_exploder_is_alive'] = 0
         
         # Check survival status using corrected fainting detection
         for pokemon_name in setup_sweepers:
             if pokemon_name not in fainted_pokemon:
-                features['p1_setup_sweeper_is_alive'] = 1
+                p1_setup_sweeper_is_alive = 1
                 break  # Only need one alive setup sweeper
         
         for pokemon_name in recovery_users:
             if pokemon_name not in fainted_pokemon:
                 features['p1_recovery_users_alive'] += 1
         
-        for pokemon_name in exploders:
-            if pokemon_name not in fainted_pokemon:
-                features['p1_exploder_is_alive'] = 1
-                break  # Only need one alive exploder
-        
-        # Strategic team composition ratios
-        team_size = len(p1_team_details)
-        if team_size > 0:
-            features['p1_status_coverage_ratio'] = features['p1_status_threat_count'] / team_size
-            features['p1_recovery_coverage_ratio'] = features['p1_recovery_users_remaining'] / team_size
-            features['p1_defensive_coverage_ratio'] = features['p1_defensive_support_count'] / team_size
-        else:
-            features['p1_status_coverage_ratio'] = 0.0
-            features['p1_recovery_coverage_ratio'] = 0.0
-            features['p1_defensive_coverage_ratio'] = 0.0
-        
         # Strategic win condition indicators
-        features['p1_has_stall_setup'] = int(
+        p1_has_stall_setup = int(
             features['p1_recovery_users_remaining'] >= 2 and 
             features['p1_status_threat_count'] >= 2
-        )
-        features['p1_has_setup_sweep_potential'] = int(
-            features['p1_has_setup_sweeper'] and 
-            features['p1_setup_sweeper_is_alive']
-        )
-        features['p1_has_explosive_endgame'] = int(
-            features['p1_has_exploder_available'] and 
-            features['p1_exploder_is_alive']
         )
         
         # ============================================
@@ -3608,7 +3592,6 @@ def create_simple_features(data):
         
         # Extract P2 strategic move data for comparison
         p2_team_movesets = {}
-        p2_team_details = battle.get('p2_team_details', [])
         
         # For P2, we need to infer team from battle timeline (since we only have P2 lead)
         # Collect all P2 Pokemon observed during battle
@@ -3678,8 +3661,7 @@ def create_simple_features(data):
         comeback_score = 0
         
         # Core comeback mechanisms (weighted by importance)
-        comeback_score += features['p1_setup_sweeper_is_alive'] * 3    # Setup sweeper alive (highest value)
-        comeback_score += features['p1_exploder_is_alive'] * 2         # Exploder available (sacrifice play)
+        comeback_score += p1_setup_sweeper_is_alive * 3    # Setup sweeper alive (highest value)
         comeback_score += p1_late_game_speed_advantage * 1             # Speed advantage (tempo control)
         
         # Subtract opponent's comeback threats (defensive scoring)
@@ -3688,7 +3670,7 @@ def create_simple_features(data):
         
         # Additional comeback factors (smaller weights)
         comeback_score += (features['p1_recovery_users_alive'] >= 2) * 1  # Multiple recovery users alive
-        comeback_score += features['p1_has_stall_setup'] * 1          # Stall setup potential
+        comeback_score += p1_has_stall_setup * 1          # Stall setup potential
         comeback_score -= (len(p2_fainted_pokemon) == 0) * 1          # Opponent hasn't lost anyone (harder comeback)
         
         features['p1_comeback_potential_score'] = comeback_score
@@ -3856,8 +3838,17 @@ def add_interaction_features(df):
             df['p1_hp_stability'] / (df['p1_total_damage_dealt_est'] / 1000 + 1),
             0
         )
+
+    # 16. Status Inflicted × Avg HP % End (status effectiveness related to survivability)
+    if 'p1_status_inflicted' in df.columns and 'p1_avg_hp_pct_end' in df.columns:
+        df['status_x_hp'] = df['p1_status_inflicted'] * df['p1_avg_hp_pct_end']
     
+    # 17. Status Inflicted Diff × Damage Dealt Diff (status impact on damage difference)
+    if 'status_inflicted_diff' in df.columns and 'damage_dealt_pokemon_specific_diff' in df.columns:
+        df['status_x_damage'] = df['status_inflicted_diff'] * df['damage_dealt_pokemon_specific_diff']
+
+
     interaction_count = len([c for c in df.columns if c not in available_features + ['battle_id', 'player_won']])
     print(f"Added {interaction_count} interaction features")
-    
+  
     return df

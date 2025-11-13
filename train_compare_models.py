@@ -2,6 +2,7 @@ import os
 import joblib
 import pandas as pd
 import numpy as np
+import json
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.pipeline import Pipeline
 from sklearn.impute import SimpleImputer
@@ -47,7 +48,96 @@ except ImportError:
 TRAIN_PATH = os.path.join('dataset', 'train.jsonl')
 REPORT_CSV = 'reports/model_comparison.csv'
 MODEL_DIR = 'models'
+TUNING_DIR = 'tuning'
 os.makedirs('reports', exist_ok=True)
+
+def load_tuning_params(model_name='logistic'):
+    """Load tuned hyperparameters from JSON files dynamically."""
+    tuning_files = [
+        os.path.join(TUNING_DIR, f'{model_name}_tuning_results.json'),
+        os.path.join(TUNING_DIR, f'{model_name}_tuning_results_manual.json')
+    ]
+    
+    # Try to find the most recent tuning file
+    for tuning_file in tuning_files:
+        if os.path.exists(tuning_file):
+            try:
+                with open(tuning_file, 'r') as f:
+                    results = json.load(f)
+                    params = results['best_performance']['best_params']
+                    
+                    if model_name == 'logistic':
+                        # Extract LogisticRegression parameters and remove clf__ prefix
+                        lr_params = {}
+                        for key, value in params.items():
+                            if key.startswith('clf__'):
+                                param_name = key.replace('clf__', '')
+                                lr_params[param_name] = value
+                        
+                        # Set default values for required parameters
+                        lr_params.setdefault('random_state', 42)
+                        lr_params.setdefault('solver', 'saga')
+                        lr_params.setdefault('max_iter', 10000)
+                        lr_params.setdefault('n_jobs', -1)
+                        
+                        # Handle class_weight None conversion
+                        if lr_params.get('class_weight') is None:
+                            lr_params['class_weight'] = None
+                            
+                        print(f"✅ Loaded {model_name} parameters from {tuning_file}")
+                        print(f"Parameters: {lr_params}")
+                        return lr_params
+                    
+                    elif model_name in ['lgb', 'lightgbm']:
+                        # Extract LightGBM parameters and remove clf__ prefix
+                        lgb_params = {}
+                        for key, value in params.items():
+                            if key.startswith('clf__'):
+                                param_name = key.replace('clf__', '')
+                                lgb_params[param_name] = value
+                        
+                        # Set default values for required parameters
+                        lgb_params.setdefault('random_state', 42)
+                        lgb_params.setdefault('verbosity', -1)
+                        lgb_params.setdefault('n_jobs', -1)
+                        lgb_params.setdefault('force_col_wise', True)
+                        
+                        # Handle class_weight None conversion
+                        if lgb_params.get('class_weight') is None:
+                            lgb_params['class_weight'] = None
+                            
+                        print(f"✅ Loaded {model_name} parameters from {tuning_file}")
+                        print(f"Parameters: {lgb_params}")
+                        return lgb_params
+                        
+            except Exception as e:
+                print(f"Warning: Could not load parameters from {tuning_file}: {e}")
+                continue
+    
+    # Fallback to default parameters
+    print(f"⚠️  No tuning results found for {model_name}, using default parameters")
+    if model_name == 'logistic':
+        return {
+            'random_state': 42,
+            'solver': 'saga',
+            'max_iter': 10000,
+            'n_jobs': -1,
+            'penalty': 'elasticnet',
+            'C': 0.1,
+            'l1_ratio': 0.3
+        }
+    elif model_name in ['lgb', 'lightgbm']:
+        return {
+            'random_state': 42,
+            'verbosity': -1,
+            'n_jobs': -1,
+            'force_col_wise': True,
+            'n_estimators': 300,
+            'learning_rate': 0.05,
+            'num_leaves': 31,
+            'max_depth': -1
+        }
+    return {}
 os.makedirs(MODEL_DIR, exist_ok=True)
 
 # Load data
@@ -299,19 +389,20 @@ from multilayer_stacking import MultiLayerStacking
 
 
 # Define models with TUNED hyperparameters from RandomizedSearchCV
+# Load tuned parameters dynamically
+logreg_params = load_tuning_params('logistic')
+lgb_params = load_tuning_params('lgb')
+
 models = {
     'logreg': Pipeline([
         ('pre', preprocessor),
-        # TUNED: Best CV ROC-AUC: 0.8999, params from logreg_search_results.csv trial 27
-        ('clf', LogisticRegression(random_state=42, solver='saga', max_iter=10000, n_jobs=-1, penalty='elasticnet', C=0.1, l1_ratio=0.321))
+        # TUNED: Parameters loaded dynamically from tuning results JSON
+        ('clf', LogisticRegression(**logreg_params))
     ]),
     'lgb': Pipeline([
         ('pre', preprocessor),
-        # TUNED: Best CV score: 0.8899, params from lgb_search_results.csv trial 22
-        ('clf', lgb.LGBMClassifier(n_estimators=565, learning_rate=0.0596, min_child_samples=21,
-                                   verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
-                                   reg_alpha=2.01, reg_lambda=2.58, min_split_gain=0.0169,
-                                   subsample=0.661, colsample_bytree=0.609, num_leaves=32, max_depth=4))
+        # TUNED: Parameters loaded dynamically from LGB tuning results JSON
+        ('clf', lgb.LGBMClassifier(**lgb_params))
     ])
 }
 
@@ -373,11 +464,8 @@ models['linearsvc'] = Pipeline([
 # Note: Base estimators should NOT include preprocessing - StackingClassifier handles this via pipeline wrapper
 # Note: LinearSVC wrapped in CalibratedClassifierCV to enable predict_proba
 stack_estimators = [
-    ('logreg', LogisticRegression(random_state=42, solver='saga', max_iter=10000, penalty='elasticnet', C=0.0372, l1_ratio=0.321)),
-    ('lgb', lgb.LGBMClassifier(n_estimators=565, learning_rate=0.0596, min_child_samples=21,
-                               verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
-                               reg_alpha=2.01, reg_lambda=2.58, min_split_gain=0.0169,
-                               subsample=0.661, colsample_bytree=0.609, num_leaves=32, max_depth=4)),
+    ('logreg', LogisticRegression(**{k: v for k, v in logreg_params.items() if k != 'n_jobs'})),  # Remove n_jobs for base estimators
+    ('lgb', lgb.LGBMClassifier(**{k: v for k, v in lgb_params.items() if k != 'n_jobs'})),  # Remove n_jobs for base estimators
     ('catboost', CatBoostClassifier(iterations=495, learning_rate=0.0373, depth=6,
                                     random_state=42, verbose=0, thread_count=4,
                                     l2_leaf_reg=2.56, bagging_temperature=1.40,
@@ -395,7 +483,7 @@ stack_estimators = [
 
 stack_clf = StackingClassifier(
     estimators=stack_estimators,
-    final_estimator=LogisticRegression(random_state=42, solver='saga', max_iter=10000, penalty='elasticnet', C=0.0372, l1_ratio=0.321),
+    final_estimator=LogisticRegression(**{k: v for k, v in logreg_params.items() if k != 'n_jobs'}),
     cv=3,
     n_jobs=1,  # keep single-job to avoid GPU/parallel conflicts
     passthrough=False
@@ -411,11 +499,8 @@ models['stacking'] = Pipeline([
 # Note: LinearSVC wrapped in CalibratedClassifierCV to enable predict_proba for soft voting
 
 voting_estimators = [
-    ('logreg', LogisticRegression(random_state=42, solver='saga', max_iter=10000, penalty='elasticnet', C=0.0372, l1_ratio=0.321)),
-    ('lgb', lgb.LGBMClassifier(n_estimators=565, learning_rate=0.0596, min_child_samples=21,
-                               verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True,
-                               reg_alpha=2.01, reg_lambda=2.58, min_split_gain=0.0169,
-                               subsample=0.661, colsample_bytree=0.609, num_leaves=32, max_depth=4)),
+    ('logreg', LogisticRegression(**{k: v for k, v in logreg_params.items() if k != 'n_jobs'})),  # Remove n_jobs for base estimators
+    ('lgb', lgb.LGBMClassifier(**{k: v for k, v in lgb_params.items() if k != 'n_jobs'})),  # Remove n_jobs for base estimators
     ('catboost', CatBoostClassifier(iterations=495, learning_rate=0.0373, depth=6,
                                     random_state=42, verbose=0, thread_count=4,
                                     l2_leaf_reg=2.56, bagging_temperature=1.40,
@@ -447,8 +532,8 @@ models['voting'] = Pipeline([
 # Layer 1: diverse base learners
 # Layer 2: stronger learners that take Layer1 outputs as input
 layer1 = [
-    ('l1_logreg', LogisticRegression(random_state=42, solver='saga', max_iter=10000, penalty='elasticnet', C=0.0372, l1_ratio=0.321)),
-    ('l1_lgb', lgb.LGBMClassifier(n_estimators=565, learning_rate=0.0596, min_child_samples=21, verbosity=-1, random_state=42, n_jobs=-1, force_col_wise=True, reg_alpha=2.01, reg_lambda=2.58, min_split_gain=0.0169, subsample=0.661, colsample_bytree=0.609, num_leaves=32, max_depth=4)),
+    ('l1_logreg', LogisticRegression(**{k: v for k, v in logreg_params.items() if k != 'n_jobs'})),  # Remove n_jobs for base estimators
+    ('l1_lgb', lgb.LGBMClassifier(**{k: v for k, v in lgb_params.items() if k != 'n_jobs'})),  # Remove n_jobs for base estimators
     ('l1_xgb', xgb.XGBClassifier(n_estimators=341, learning_rate=0.0324, verbosity=0, random_state=42, n_jobs=4, reg_alpha=1.67, reg_lambda=2.89, subsample=0.733, colsample_bytree=0.666, max_depth=7, min_child_weight=13, gamma=0.0694))
 ]
 
@@ -457,7 +542,7 @@ layer2 = [
     ('l2_rf', RandomForestClassifier(n_estimators=361, random_state=42, n_jobs=-1, max_depth=None, min_samples_split=18, min_samples_leaf=2, min_impurity_decrease=0.0011, max_features='sqrt'))
 ]
 
-multilayer = MultiLayerStacking(layers=[layer1, layer2], final_estimator=LogisticRegression(random_state=42, solver='saga', max_iter=10000, penalty='elasticnet', C=0.0372, l1_ratio=0.321))
+multilayer = MultiLayerStacking(layers=[layer1, layer2], final_estimator=LogisticRegression(**{k: v for k, v in logreg_params.items() if k != 'n_jobs'}))
 # models['multilayer_stacking'] = Pipeline([
 #     ('pre', preprocessor),
 #     ('mls', multilayer)
