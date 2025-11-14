@@ -100,11 +100,11 @@ def get_models():
     # We define estimators *with preprocessing* for the VotingClassifier's list
     
     voting_estimators = [
-        ('logreg', sk_clone(models['logreg'])),
-        ('lgb', sk_clone(models['lgb'])),
-        ('xgb', sk_clone(models['xgb'])),
-        ('catboost', sk_clone(models['catboost'])),
-        ('gradientboost', sk_clone(models['gradientboost'])),
+        ('logreg', LogisticRegression(**{**logreg_params, 'n_jobs': 1})),
+        ('lgb', lgb.LGBMClassifier(**{**lgb_params, 'n_jobs': 1})),
+        ('catboost', CatBoostClassifier(**{**catboost_params, 'thread_count': 1})),
+        ('gradientboost', GradientBoostingClassifier(**gradientboosting_params)),
+        ('xgb', xgb.XGBClassifier(**{**xgb_params, 'n_jobs': 1, 'device': 'cpu'})),
         ('linearsvc', sk_clone(models['linearsvc']))
     ]
 
