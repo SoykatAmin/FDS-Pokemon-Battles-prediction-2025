@@ -91,14 +91,6 @@ def get_models():
         ('stack', stack_clf)
     ])
 
-    # --- Define Voting Ensemble ---
-    # Need to re-define models for VotingClassifier inside the pipeline
-    # We create a pipeline for *each* estimator in the VotingClassifier
-    
-    # Note: VotingClassifier in a Pipeline is tricky.
-    # A simpler VotingClassifier *outside* the pipeline (like Stacking) is more robust.
-    # We define estimators *with preprocessing* for the VotingClassifier's list
-    
     voting_estimators = [
         ('logreg', LogisticRegression(**{**logreg_params, 'n_jobs': 1})),
         ('lgb', lgb.LGBMClassifier(**{**lgb_params, 'n_jobs': 1})),

@@ -114,6 +114,8 @@ def load_and_prepare_data(args):
     feature_importance_csv = os.path.join(config.REPORTS_DIR, args.feature_list)
     features = get_features_from_file(feature_importance_csv, all_features, args.top_k)
 
+    print('Using features size:', len(features))
+
     # Final X and y
     X = train_df[features]
     y = train_df['player_won'].values
