@@ -105,7 +105,7 @@ def get_models():
         ('catboost', CatBoostClassifier(**{**catboost_params, 'thread_count': 1})),
         ('gradientboost', GradientBoostingClassifier(**gradientboosting_params)),
         ('xgb', xgb.XGBClassifier(**{**xgb_params, 'n_jobs': 1, 'device': 'cpu'})),
-        ('linearsvc', sk_clone(models['linearsvc']))
+        ('linearsvc', CalibratedClassifierCV(LinearSVC(**{**linearsvc_params, 'max_iter': 10000}), cv=3, method='sigmoid'))
     ]
 
     voting_clf = VotingClassifier(
