@@ -157,23 +157,6 @@ def main(classifier_name='linearsvc'):
     # Check class imbalance
     class_info = check_class_imbalance(y)
     
-    # Create train/validation split for hyperparameter tuning
-    X_train, X_val, y_train, y_val = train_test_split(
-        X, y, test_size=0.2, random_state=42, stratify=y
-    )
-    
-    print(f'\nValidation split:')
-    print(f'- Training set: {len(X_train)} samples')
-    print(f'- Validation set: {len(X_val)} samples')
-    
-    # Combine train and validation sets for RandomizedSearchCV with PredefinedSplit
-    X_combined = np.vstack([X_train, X_val])
-    y_combined = np.hstack([y_train, y_val])
-    
-    # Create test fold indices: -1 for training, 0 for validation
-    test_fold = np.hstack([-np.ones(len(X_train)), np.zeros(len(X_val))])
-    ps = PredefinedSplit(test_fold)
-    
     # Build pipeline with LinearSVC
     classifier = LinearSVC(random_state=42, max_iter=10000, dual='auto')
     pipe = build_pipeline(classifier)
@@ -183,18 +166,16 @@ def main(classifier_name='linearsvc'):
     
     print(f'\nParameter search configuration:')
     print(f'- Search iterations: {n_iter}')
-    print(f'- Validation strategy: Hold-out validation set')
+    print(f'- Cross-validation folds: 5')
     print(f'- Scoring metric: accuracy')
     print(f'- Note: LinearSVC requires scaling (included in pipeline)')
     
+    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
     rs = RandomizedSearchCV(pipe, param_distributions=param_dist, n_iter=n_iter, scoring='accuracy',
-                            n_jobs=-1, cv=ps, random_state=42, verbose=2, return_train_score=True)
+                            n_jobs=-1, cv=cv, random_state=42, verbose=2, return_train_score=True)
     
     print(f'\nStarting randomized search for {classifier_name}...')
-    rs.fit(X_combined, y_combined)
-    
-    # Calculate final accuracy on validation set with best model
-    final_accuracy = rs.best_estimator_.fit(X_train, y_train).score(X_val, y_val)
+    rs.fit(X, y)
     
     end_time = time.time()
     training_time = end_time - start_time
@@ -202,8 +183,7 @@ def main(classifier_name='linearsvc'):
     best = rs.best_score_
     best_params = rs.best_params_
     print(f'\n=== Results ===')
-    print(f'Best Validation Accuracy: {best:.6f}')
-    print(f'Final Validation Accuracy: {final_accuracy:.6f}')
+    print(f'Best CV Accuracy: {best:.6f}')
     print(f'Training time: {training_time:.2f} seconds')
     print('Best params:')
     for param, value in best_params.items():
@@ -293,10 +273,8 @@ def main(classifier_name='linearsvc'):
             'feature_count': int(len(feature_cols)),
             'training_time_seconds': float(training_time),
             'n_iter_searched': int(n_iter),
-            'validation_strategy': 'hold_out_validation_set',
-            'validation_split_size': 0.2,
-            'training_set_size': int(len(X_train)),
-            'validation_set_size': int(len(X_val))
+            'validation_strategy': 'k_fold_cross_validation',
+            'cv_folds': 5
         },
         'class_distribution': {
             'class_distribution': {str(k): int(v) for k, v in class_info['class_distribution'].items()},
@@ -305,7 +283,6 @@ def main(classifier_name='linearsvc'):
         },
         'best_performance': {
             'best_score': float(best),
-            'final_validation_accuracy': float(final_accuracy),
             'best_params': {k: (float(v) if isinstance(v, (np.floating, np.integer)) else v) for k, v in best_params.items()}
         },
         'score_statistics': {

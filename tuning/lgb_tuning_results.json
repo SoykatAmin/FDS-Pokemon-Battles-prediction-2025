@@ -1,10 +1,10 @@
 {
   "experiment_info": {
-    "timestamp": "2025-11-13T14:09:08.827199",
+    "timestamp": "2025-11-13T19:54:57.497980",
     "classifier": "lgb",
     "dataset_size": 10000,
-    "feature_count": 126,
-    "training_time_seconds": 1762.2186188697815,
+    "feature_count": 129,
+    "training_time_seconds": 2000.3593430519104,
     "n_iter_searched": 150,
     "cv_folds": 5
   },
@@ -17,55 +17,55 @@
     "is_imbalanced": false
   },
   "best_performance": {
-    "best_score": 0.9201975999999998,
+    "best_score": 0.9204804000000001,
     "best_params": {
       "clf__class_weight": null,
       "clf__extra_trees": true,
-      "clf__feature_fraction": 0.8606074305527982,
-      "clf__learning_rate": 0.02249121756594405,
-      "clf__max_bin": 419,
+      "clf__feature_fraction": 0.7041015894480991,
+      "clf__learning_rate": 0.015275134224672363,
+      "clf__max_bin": 323,
       "clf__max_depth": 14,
-      "clf__min_child_samples": 44,
-      "clf__min_child_weight": 3.0358630864078147,
-      "clf__min_split_gain": 0.273348706357035,
-      "clf__n_estimators": 1649,
-      "clf__num_leaves": 140,
-      "clf__reg_alpha": 3.1600774301020924,
-      "clf__reg_lambda": 0.2922730705427695,
-      "clf__subsample": 0.7425323180581305,
-      "clf__subsample_freq": 3
+      "clf__min_child_samples": 14,
+      "clf__min_child_weight": 4.983187548532453,
+      "clf__min_split_gain": 0.2777158528013137,
+      "clf__n_estimators": 4636,
+      "clf__num_leaves": 227,
+      "clf__reg_alpha": 3.7854060102122795,
+      "clf__reg_lambda": 1.8892527463789321,
+      "clf__subsample": 0.7723254496988895,
+      "clf__subsample_freq": 1
     }
   },
   "score_statistics": {
-    "mean": 0.9174419826666668,
-    "std": 0.0016472437392503752,
-    "min": 0.914185,
-    "max": 0.9201975999999998
+    "mean": 0.9177729480000001,
+    "std": 0.0015924850941728462,
+    "min": 0.9141818,
+    "max": 0.9204804000000001
   },
   "lgb_insights": {
     "model_complexity": {
-      "n_estimators": 1649,
+      "n_estimators": 4636,
       "max_depth": 14,
-      "num_leaves": 140,
-      "complexity_score": 3.23204
+      "num_leaves": 227,
+      "complexity_score": 14.733208
     },
     "regularization": {
-      "l1_alpha": 3.1600774301020924,
-      "l2_lambda": 0.2922730705427695,
-      "min_child_weight": 3.0358630864078147,
-      "min_split_gain": 0.273348706357035,
-      "total_strength": 6.761562293409712
+      "l1_alpha": 3.7854060102122795,
+      "l2_lambda": 1.8892527463789321,
+      "min_child_weight": 4.983187548532453,
+      "min_split_gain": 0.2777158528013137,
+      "total_strength": 10.935562157924979
     },
     "sampling": {
-      "feature_fraction": 0.8606074305527982,
-      "row_sampling": 0.7425323180581305,
-      "sampling_frequency": 3,
-      "max_bins": 419,
+      "feature_fraction": 0.7041015894480991,
+      "row_sampling": 0.7723254496988895,
+      "sampling_frequency": 1,
+      "max_bins": 323,
       "extra_trees": true
     },
     "learning": {
-      "learning_rate": 0.02249121756594405,
-      "total_rounds": 1649
+      "learning_rate": 0.015275134224672363,
+      "total_rounds": 4636
     }
   }
 }

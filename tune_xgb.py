@@ -153,12 +153,14 @@ def main(classifier_name='xgb'):
     # Check class imbalance
     class_info = check_class_imbalance(y)
     
-    # Create train/validation split for hyperparameter tuning
-    X_train, X_val, y_train, y_val = train_test_split(
-        X, y, test_size=0.2, random_state=42, stratify=y
-    )
+    # Create stratified split for first fold validation
+    cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+    train_idx, val_idx = next(cv.split(X, y))  # Get first fold indices
     
-    print(f'\nValidation split:')
+    X_train, X_val = X[train_idx], X[val_idx]
+    y_train, y_val = y[train_idx], y[val_idx]
+    
+    print(f'\nFirst fold validation split:')
     print(f'- Training set: {len(X_train)} samples')
     print(f'- Validation set: {len(X_val)} samples')
     
@@ -179,7 +181,7 @@ def main(classifier_name='xgb'):
     
     print(f'\nParameter search configuration:')
     print(f'- Search iterations: {n_iter}')
-    print(f'- Validation strategy: Hold-out validation set')
+    print(f'- Validation strategy: First fold only')
     print(f'- Scoring metric: accuracy')
     
     rs = RandomizedSearchCV(pipe, param_distributions=param_dist, n_iter=n_iter, scoring='accuracy',
@@ -197,7 +199,7 @@ def main(classifier_name='xgb'):
     best = rs.best_score_
     best_params = rs.best_params_
     print(f'\n=== Results ===')
-    print(f'Best Validation Accuracy: {best:.6f}')
+    print(f'Best First Fold Accuracy: {best:.6f}')
     print(f'Final Validation Accuracy: {final_accuracy:.6f}')
     print(f'Training time: {training_time:.2f} seconds')
     print('Best params:')
@@ -274,8 +276,7 @@ def main(classifier_name='xgb'):
             'feature_count': int(len(feature_cols)),
             'training_time_seconds': float(training_time),
             'n_iter_searched': int(n_iter),
-            'validation_strategy': 'hold_out_validation_set',
-            'validation_split_size': 0.2,
+            'validation_strategy': 'first_fold_only',
             'training_set_size': int(len(X_train)),
             'validation_set_size': int(len(X_val))
         },

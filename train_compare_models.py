@@ -12,6 +12,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.ensemble import RandomForestClassifier, ExtraTreesClassifier, GradientBoostingClassifier
 from sklearn.ensemble import StackingClassifier, VotingClassifier
 from sklearn.svm import SVC, LinearSVC
+from sklearn.calibration import CalibratedClassifierCV
 import lightgbm as lgb
 import xgboost as xgb
 from catboost import CatBoostClassifier
@@ -321,6 +322,83 @@ preprocessor = Pipeline([
 # CUSTOM ENSEMBLE METHODS
 # ============================================
 
+class OptimalWeightedEnsemble:
+    """
+    Weighted ensemble using pre-optimized weights from hyperparameter optimization.
+    Uses fixed optimal weights: [logreg: 0.2822, lgb: 0.2960, xgb: 0.1472, catboost: 0.0089, gradientboost: 0.0388, linearsvc: 0.2269]
+    """
+    def __init__(self, random_state=42):
+        self.random_state = random_state
+        self.fitted_models_ = {}
+        
+        # Pre-optimized weights from Nelder-Mead optimization (AUC: 0.92239968)
+        self.model_weights = {
+            'logreg': 0.2822275096606444,
+            'lgb': 0.29596580347745444, 
+            'xgb': 0.14720538949994147,
+            'catboost': 0.008906111514312481,
+            'gradientboost': 0.03881410885711009,
+            'linearsvc': 0.22688107699053703
+        }
+        
+        # Load tuned parameters for each model
+        logreg_params = load_tuning_params('logistic')
+        lgb_params = load_tuning_params('lgb')
+        xgb_params = load_tuning_params('xgb') 
+        catboost_params = load_tuning_params('catboost')
+        gradientboosting_params = load_tuning_params('gradientboosting')
+        linearsvc_params = load_tuning_params('linearsvc')
+        
+        # Define base models with tuned parameters (without preprocessing)
+        self.base_models = {
+            'logreg': LogisticRegression(**logreg_params),
+            'lgb': lgb.LGBMClassifier(**lgb_params),
+            'xgb': xgb.XGBClassifier(**{k: v for k, v in xgb_params.items() if k != 'device'}),  # Remove device for compatibility
+            'catboost': CatBoostClassifier(**catboost_params),
+            'gradientboost': GradientBoostingClassifier(**gradientboosting_params),
+            'linearsvc': CalibratedClassifierCV(LinearSVC(**linearsvc_params), cv=3, method='sigmoid')
+        }
+        
+    def fit(self, X, y):
+        """Fit all base models on the data"""
+        print("Training base models for weighted ensemble...")
+        for name, model in self.base_models.items():
+            print(f"  Training {name}...")
+            fitted_model = clone(model)
+            fitted_model.fit(X, y)
+            self.fitted_models_[name] = fitted_model
+        return self
+    
+    def predict_proba(self, X):
+        """Generate weighted average predictions"""
+        if not self.fitted_models_:
+            raise ValueError("Ensemble not fitted yet")
+            
+        # Get predictions from all models
+        weighted_pred = np.zeros(X.shape[0])
+        
+        for name, weight in self.model_weights.items():
+            if name in self.fitted_models_:
+                model = self.fitted_models_[name]
+                
+                if hasattr(model, 'predict_proba'):
+                    pred = model.predict_proba(X)[:, 1]
+                else:
+                    # Fallback to decision_function for models without predict_proba
+                    pred = model.decision_function(X)
+                    # Normalize to [0, 1] range
+                    pred = (pred - pred.min()) / (pred.max() - pred.min() + 1e-10)
+                
+                weighted_pred += weight * pred
+        
+        # Return as probability matrix
+        return np.column_stack([1 - weighted_pred, weighted_pred])
+    
+    def predict(self, X):
+        """Generate binary predictions"""
+        return (self.predict_proba(X)[:, 1] >= 0.5).astype(int)
+
+
 class BlendingEnsemble:
     """
     Blending ensemble: Train models on train set, use holdout set to train meta-learner.
@@ -488,10 +566,6 @@ class CaruanaEnsemble:
 # MODEL DEFINITIONS
 # ============================================
 
-# Use MultiLayerStacking implementation from separate module to avoid
-# heavy import-time behavior when importing this training module.
-from multilayer_stacking import MultiLayerStacking
-
 
 # Define models with TUNED hyperparameters from RandomizedSearchCV
 # Load tuned parameters dynamically
@@ -518,25 +592,38 @@ models = {
 # Add XGBoost - TUNED parameters loaded dynamically
 models['xgb'] = Pipeline([
     ('pre', preprocessor),
-    ('clf', xgb.XGBClassifier(**xgb_params))
+    ('clf', xgb.XGBClassifier(n_estimators=341, learning_rate=0.0324, eval_metric='logloss',
+                              verbosity=0, random_state=42, n_jobs=4,
+                              reg_alpha=1.67, reg_lambda=2.89, subsample=0.733, colsample_bytree=0.666,
+                              max_depth=7, min_child_weight=13, gamma=0.0694,
+                              device='cuda' if USE_GPU else 'cpu'))
 ])
 
 # Add CatBoost - TUNED parameters loaded dynamically
 models['catboost'] = Pipeline([
     ('pre', preprocessor),
-    ('clf', CatBoostClassifier(**catboost_params))
+    ('clf', CatBoostClassifier(iterations=495, learning_rate=0.0373, depth=6,
+                               random_state=42, verbose=0, thread_count=4,
+                               l2_leaf_reg=2.56, bagging_temperature=1.40,
+                               random_strength=0.90))
 ])
 
 # Add GradientBoosting - TUNED parameters loaded dynamically
 models['gradientboost'] = Pipeline([
     ('pre', preprocessor),
-    ('clf', GradientBoostingClassifier(**gradientboosting_params))
+    ('clf', GradientBoostingClassifier(n_estimators=400, learning_rate=0.06572929284732229,
+                                       max_depth=3, max_features='sqrt', min_impurity_decrease=0.005,
+                                       min_samples_leaf=2, min_samples_split=22,
+                                       subsample=0.7238915822865458, random_state=42))
 ])
 
-# Add LinearSVC - TUNED parameters loaded dynamically
+# Add LinearSVC - TUNED parameters loaded dynamically (wrapped with CalibratedClassifierCV for predict_proba support)
 models['linearsvc'] = Pipeline([
     ('pre', preprocessor),
-    ('clf', LinearSVC(**linearsvc_params))
+    ('clf', CalibratedClassifierCV(
+        LinearSVC(**linearsvc_params),
+        cv=3, method='sigmoid'
+    ))
 ])
 
 # ExtraTrees - TUNED parameters (Best CV score: 0.8192)
@@ -561,16 +648,26 @@ models['linearsvc'] = Pipeline([
 # Note: Base estimators should NOT include preprocessing - StackingClassifier handles this via pipeline wrapper
 # Note: LinearSVC wrapped in CalibratedClassifierCV to enable predict_proba
 stack_estimators = [
-    ('logreg', LogisticRegression(**{k: v for k, v in logreg_params.items() if k != 'n_jobs'})),  # Remove n_jobs for base estimators
-    ('lgb', lgb.LGBMClassifier(**{k: v for k, v in lgb_params.items() if k != 'n_jobs'})),  # Remove n_jobs for base estimators
-    ('catboost', CatBoostClassifier(**{k: v for k, v in catboost_params.items() if k not in ['thread_count', 'verbose']})),
-    ('gradientboost', GradientBoostingClassifier(**gradientboosting_params)),
-    ('xgb', xgb.XGBClassifier(**{k: v for k, v in xgb_params.items() if k not in ['n_jobs', 'device']}))
+    ('logreg', LogisticRegression(**logreg_params)),  # Remove n_jobs for base estimators
+    ('lgb', lgb.LGBMClassifier(**lgb_params)),  # Remove n_jobs for base estimators
+    ('catboost', CatBoostClassifier(iterations=495, learning_rate=0.0373, depth=6,
+                                    random_state=42, verbose=0, thread_count=4,
+                                    l2_leaf_reg=2.56, bagging_temperature=1.40,
+                                    random_strength=0.90)),
+    ('gradientboost', GradientBoostingClassifier(n_estimators=400, learning_rate=0.06572929284732229,
+                                       max_depth=3, max_features='sqrt', min_impurity_decrease=0.005,
+                                       min_samples_leaf=2, min_samples_split=22,
+                                       subsample=0.7238915822865458, random_state=42)),
+    ('xgb', xgb.XGBClassifier(n_estimators=341, learning_rate=0.0324, eval_metric='logloss',
+                              verbosity=0, random_state=42, n_jobs=1,
+                              reg_alpha=1.67, reg_lambda=2.89, subsample=0.733, colsample_bytree=0.666,
+                              max_depth=7, min_child_weight=13, gamma=0.0694,
+                              device='cuda' if USE_GPU else 'cpu'))
 ]   
 
 stack_clf = StackingClassifier(
     estimators=stack_estimators,
-    final_estimator=LogisticRegression(**{k: v for k, v in logreg_params.items() if k != 'n_jobs'}),
+    final_estimator=LogisticRegression(random_state=42, solver='saga', max_iter=10000, penalty='elasticnet', C=0.0372, l1_ratio=0.321),
     cv=3,
     n_jobs=1,  # keep single-job to avoid GPU/parallel conflicts
     passthrough=False
@@ -586,14 +683,21 @@ models['stacking'] = Pipeline([
 # Note: LinearSVC wrapped in CalibratedClassifierCV to enable predict_proba for soft voting
 
 voting_estimators = [
-    ('logreg', LogisticRegression(**{k: v for k, v in logreg_params.items() if k != 'n_jobs'})),  # Remove n_jobs for base estimators
-    ('lgb', lgb.LGBMClassifier(**{k: v for k, v in lgb_params.items() if k != 'n_jobs'})),  # Remove n_jobs for base estimators
-    ('catboost', CatBoostClassifier(**{k: v for k, v in catboost_params.items() if k not in ['thread_count', 'verbose']})),
-    ('gradientboost', GradientBoostingClassifier(**gradientboosting_params)),
-    ('linearsvc', CalibratedClassifierCV(
-        LinearSVC(**{k: v for k, v in linearsvc_params.items() if k != 'max_iter'}),
-        cv=3, method='sigmoid')),
-    ('xgb', xgb.XGBClassifier(**{k: v for k, v in xgb_params.items() if k not in ['n_jobs', 'device']}))
+    ('logreg', LogisticRegression(**logreg_params)),  # Remove n_jobs for base estimators
+    ('lgb', lgb.LGBMClassifier(**lgb_params)),  # Remove n_jobs for base estimators
+    ('catboost', CatBoostClassifier(iterations=495, learning_rate=0.0373, depth=6,
+                                    random_state=42, verbose=0, thread_count=4,
+                                    l2_leaf_reg=2.56, bagging_temperature=1.40,
+                                    random_strength=0.90)),
+    ('gradientboost', GradientBoostingClassifier(n_estimators=400, learning_rate=0.06572929284732229,
+                                       max_depth=3, max_features='sqrt', min_impurity_decrease=0.005,
+                                       min_samples_leaf=2, min_samples_split=22,
+                                       subsample=0.7238915822865458, random_state=42)),
+    ('xgb', xgb.XGBClassifier(n_estimators=341, learning_rate=0.0324, eval_metric='logloss',
+                              verbosity=0, random_state=42, n_jobs=1,
+                              reg_alpha=1.67, reg_lambda=2.89, subsample=0.733, colsample_bytree=0.666,
+                              max_depth=7, min_child_weight=13, gamma=0.0694,
+                              device='cuda' if USE_GPU else 'cpu'))  # Remove n_jobs for base estimators
 ]
 
 voting_clf = VotingClassifier(estimators=voting_estimators, voting='soft', n_jobs=1)  # Use n_jobs=1 to avoid GPU conflicts
@@ -603,26 +707,12 @@ models['voting'] = Pipeline([
     ('vote', voting_clf)
 ])
 
+# Add optimal weighted ensemble using pre-computed weights
+models['weighted_optimal'] = Pipeline([
+    ('pre', preprocessor),
+    ('weighted', OptimalWeightedEnsemble(random_state=42))
+])
 
-# Multi-layer stacking model: 2 layers
-# Layer 1: diverse base learners
-# Layer 2: stronger learners that take Layer1 outputs as input
-layer1 = [
-    ('l1_logreg', LogisticRegression(**{k: v for k, v in logreg_params.items() if k != 'n_jobs'})),  # Remove n_jobs for base estimators
-    ('l1_lgb', lgb.LGBMClassifier(**{k: v for k, v in lgb_params.items() if k != 'n_jobs'})),  # Remove n_jobs for base estimators
-    ('l1_xgb', xgb.XGBClassifier(**{k: v for k, v in xgb_params.items() if k not in ['n_jobs', 'device', 'verbosity']}))
-]
-
-layer2 = [
-    ('l2_cat', CatBoostClassifier(**{k: v for k, v in catboost_params.items() if k not in ['thread_count', 'verbose']})),
-    ('l2_rf', RandomForestClassifier(n_estimators=361, random_state=42, n_jobs=-1, max_depth=None, min_samples_split=18, min_samples_leaf=2, min_impurity_decrease=0.0011, max_features='sqrt'))
-]
-
-multilayer = MultiLayerStacking(layers=[layer1, layer2], final_estimator=LogisticRegression(**{k: v for k, v in logreg_params.items() if k != 'n_jobs'}))
-# models['multilayer_stacking'] = Pipeline([
-#     ('pre', preprocessor),
-#     ('mls', multilayer)
-# ])
 
 # Cross-validation
 cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
