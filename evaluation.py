@@ -242,7 +242,7 @@ def evaluate_models(models, X, y, n_splits=5):
             'roc_auc_std': df_model_folds['roc_auc'].std(),
         }
         results.append(row)
-        print(f'✓ {name} done (AUC: {row["roc_auc_mean"]:.4f} ± {row["roc_auc_std"]:.4f})')
+        print(f'✓ {name} done (Accuracy: {row["accuracy_mean"]:.4f} ± {row["accuracy_std"]:.4f})')
 
     # Save reports
     df_report = pd.DataFrame(results).sort_values('roc_auc_mean', ascending=False)

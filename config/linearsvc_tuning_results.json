@@ -21,7 +21,7 @@
     "best_params": {
       "clf__C": 0.04224213450579386,
       "clf__class_weight": null,
-      "clf__dual": "auto",
+      "clf__dual": true,
       "clf__fit_intercept": false,
       "clf__intercept_scaling": 0.8543837580317152,
       "clf__loss": "squared_hinge",
