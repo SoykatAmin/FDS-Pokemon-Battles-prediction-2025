@@ -75,7 +75,7 @@ def make_submission(model_path, feature_list, output_path="submission.csv", add_
     
     # Create submission
     submission = pd.DataFrame({
-        'id': test_df['battle_id'].values,
+        'battle_id': test_df['battle_id'].values,
         'player_won': predictions
     })
     
@@ -97,7 +97,7 @@ def make_submission(model_path, feature_list, output_path="submission.csv", add_
 
 # Import modularized functions
 try:
-    from config import MODEL_DIR, TEST_PATH
+    from config import MODEL_DIR, TEST_PATH, FEATURE_IMPORTANCE_CSV
     from data_processing import load_and_prepare_test_data
 except ImportError as e:
     print(f"Error: Failed to import modules. Make sure all .py files are in the same directory.")
@@ -121,13 +121,21 @@ if __name__ == "__main__":
         feature_col = 'feature' if 'feature' in df_features.columns else df_features.columns[0]
         feature_list = df_features[feature_col].tolist()
     else:
-        # Load from model's saved features if available
+        # Try to load saved feature list next to the model, otherwise fall back to all test features
         feature_path = args.model.replace('.joblib', '_features.joblib')
         if os.path.exists(feature_path):
             feature_list = joblib.load(feature_path)
             print(f"Loaded features from {feature_path}")
         else:
-            raise ValueError("No feature list provided. Use --features-csv or ensure model has saved features.")
+            # Fall back to using all features present in the test set
+            print("No feature CSV or saved feature list found — using all available test features.")
+            test_data = load_test_data(os.path.join('dataset', 'test.jsonl'))
+            test_df = create_simple_features(test_data)
+            if not args.no_interactions:
+                test_df = add_interaction_features(test_df)
+            # Use all columns except the id
+            feature_list = [c for c in test_df.columns if c != 'battle_id']
+            print(f"Using {len(feature_list)} features from test data")
     
     # Create submission
     submission = make_submission(

@@ -16,7 +16,7 @@ import pandas as pd
 
 # Import modularized functions
 try:
-    from config import REPORTS_DIR
+    from config import REPORTS_DIR, FEATURE_IMPORTANCE_CSV
     from data_processing import load_and_prepare_data
     from models import get_models
     from evaluation import evaluate_models, plot_learning_curves
@@ -42,7 +42,7 @@ def main():
                         help='Number of top features to use (0 = all)')
     parser.add_argument('--no-interactions', action='store_true', 
                         help='Disable interaction features')
-    parser.add_argument('--feature-list', type=str, default='feature_importances.csv',
+    parser.add_argument('--feature-list', type=str, default=FEATURE_IMPORTANCE_CSV,
                         help='Feature importance file to use (e.g., feature_importances.csv, feature_list.csv)')
     parser.add_argument('--model', type=str, default=None,
                         help='(Optional) Name of a single model to evaluate and train (e.g., logreg, lgb, xgb, catboost)')

@@ -111,7 +111,7 @@ def load_and_prepare_data(args):
     all_features = [c for c in train_df.columns if c not in ['battle_id', 'player_won']]
     
     # Get feature list
-    feature_importance_csv = os.path.join(config.REPORTS_DIR, args.feature_list)
+    feature_importance_csv = config.FEATURE_IMPORTANCE_CSV
     features = get_features_from_file(feature_importance_csv, all_features, args.top_k)
 
     print('Using features size:', len(features))

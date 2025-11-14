@@ -6,18 +6,9 @@ Holds all paths, GPU detection, and hyperparameter loading logic.
 
 import os
 import json
-import torch
 
-# --- GPU Detection ---
-try:
-    USE_GPU = torch.cuda.is_available()
-    if USE_GPU:
-        print("GPU detected! Will use GPU acceleration for compatible models.")
-    else:
-        print("No GPU detected. Using CPU.")
-except ImportError:
-    USE_GPU = False
-    print("PyTorch not installed. Using CPU.")
+USE_GPU = False
+print("PyTorch not installed. Using CPU.")
 
 # --- Paths ---
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -31,7 +22,7 @@ TEST_PATH = os.path.join(DATASET_DIR, 'test.jsonl')
 
 REPORT_CSV = os.path.join(REPORTS_DIR, 'model_comparison.csv')
 LEARNING_CURVES_CSV = os.path.join(REPORTS_DIR, 'learning_curves.csv')
-FEATURE_IMPORTANCE_CSV = os.path.join(REPORTS_DIR, 'feature_importances.csv') # Default
+FEATURE_IMPORTANCE_CSV = os.path.join('feature_list.csv') # Default
 
 # --- Directory Creation ---
 # Ensure these directories exist when the module is imported
