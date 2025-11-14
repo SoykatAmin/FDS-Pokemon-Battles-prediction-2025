@@ -95,7 +95,6 @@ def get_models():
         ('lgb', lgb.LGBMClassifier(**lgb_params)),  # Remove n_jobs for base estimators
         ('xgb', xgb.XGBClassifier(**xgb_params)),
         ('catboost', CatBoostClassifier(**catboost_params)),
-        ('gradientboost', GradientBoostingClassifier(**gradientboosting_params)),
         ('linearsvc', CalibratedClassifierCV(
             LinearSVC(**linearsvc_params),
             cv=3, method='sigmoid'
