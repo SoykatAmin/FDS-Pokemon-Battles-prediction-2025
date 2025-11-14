@@ -14,6 +14,8 @@ from sklearn.impute import SimpleImputer
 from sklearn.preprocessing import StandardScaler
 from sklearn.model_selection import StratifiedKFold, cross_val_score
 from sklearn.linear_model import LogisticRegression
+import sys
+sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
 from load_data import load_train_data
 from features import create_simple_features, add_interaction_features
 import warnings
