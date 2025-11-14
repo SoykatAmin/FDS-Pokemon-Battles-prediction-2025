@@ -10,7 +10,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.ensemble import GradientBoostingClassifier, StackingClassifier, VotingClassifier
 from sklearn.svm import LinearSVC
 from sklearn.calibration import CalibratedClassifierCV
-from sklearn.base import clone
+from sklearn.base import clone as sk_clone
 import lightgbm as lgb
 import xgboost as xgb
 from catboost import CatBoostClassifier
@@ -100,12 +100,12 @@ def get_models():
     # We define estimators *with preprocessing* for the VotingClassifier's list
     
     voting_estimators = [
-        ('logreg', clone(models['logreg'])),
-        ('lgb', clone(models['lgb'])),
-        ('xgb', clone(models['xgb'])),
-        ('catboost', clone(models['catboost'])),
-        ('gradientboost', clone(models['gradientboost'])),
-        ('linearsvc', clone(models['linearsvc']))
+        ('logreg', sk_clone(models['logreg'])),
+        ('lgb', sk_clone(models['lgb'])),
+        ('xgb', sk_clone(models['xgb'])),
+        ('catboost', sk_clone(models['catboost'])),
+        ('gradientboost', sk_clone(models['gradientboost'])),
+        ('linearsvc', sk_clone(models['linearsvc']))
     ]
 
     voting_clf = VotingClassifier(
