@@ -48,7 +48,7 @@ except ImportError:
 TRAIN_PATH = os.path.join('dataset', 'train.jsonl')
 REPORT_CSV = 'reports/model_comparison.csv'
 MODEL_DIR = 'models'
-TUNING_DIR = 'tuning'
+TUNING_DIR = 'config'
 os.makedirs('reports', exist_ok=True)
 
 def load_tuning_params(model_name='logistic'):
@@ -318,250 +318,6 @@ preprocessor = Pipeline([
 
 
 # ============================================
-# CUSTOM ENSEMBLE METHODS
-# ============================================
-
-class OptimalWeightedEnsemble:
-    """
-    Weighted ensemble using pre-optimized weights from hyperparameter optimization.
-    Uses fixed optimal weights: [logreg: 0.2822, lgb: 0.2960, xgb: 0.1472, catboost: 0.0089, gradientboost: 0.0388, linearsvc: 0.2269]
-    """
-    def __init__(self, random_state=42):
-        self.random_state = random_state
-        self.fitted_models_ = {}
-        
-        # Pre-optimized weights from Nelder-Mead optimization (AUC: 0.92239968)
-        self.model_weights = {
-            'logreg': 0.2822275096606444,
-            'lgb': 0.29596580347745444, 
-            'xgb': 0.14720538949994147,
-            'catboost': 0.008906111514312481,
-            'gradientboost': 0.03881410885711009,
-            'linearsvc': 0.22688107699053703
-        }
-        
-        # Load tuned parameters for each model
-        logreg_params = load_tuning_params('logistic')
-        lgb_params = load_tuning_params('lgb')
-        xgb_params = load_tuning_params('xgb') 
-        catboost_params = load_tuning_params('catboost')
-        gradientboosting_params = load_tuning_params('gradientboosting')
-        linearsvc_params = load_tuning_params('linearsvc')
-        
-        # Define base models with tuned parameters (without preprocessing)
-        self.base_models = {
-            'logreg': LogisticRegression(**logreg_params),
-            'lgb': lgb.LGBMClassifier(**lgb_params),
-            'xgb': xgb.XGBClassifier(**{k: v for k, v in xgb_params.items() if k != 'device'}),  # Remove device for compatibility
-            'catboost': CatBoostClassifier(**catboost_params),
-            'gradientboost': GradientBoostingClassifier(**gradientboosting_params),
-            'linearsvc': CalibratedClassifierCV(LinearSVC(**linearsvc_params), cv=3, method='sigmoid')
-        }
-        
-    def fit(self, X, y):
-        """Fit all base models on the data"""
-        print("Training base models for weighted ensemble...")
-        for name, model in self.base_models.items():
-            print(f"  Training {name}...")
-            fitted_model = clone(model)
-            fitted_model.fit(X, y)
-            self.fitted_models_[name] = fitted_model
-        return self
-    
-    def predict_proba(self, X):
-        """Generate weighted average predictions"""
-        if not self.fitted_models_:
-            raise ValueError("Ensemble not fitted yet")
-            
-        # Get predictions from all models
-        weighted_pred = np.zeros(X.shape[0])
-        
-        for name, weight in self.model_weights.items():
-            if name in self.fitted_models_:
-                model = self.fitted_models_[name]
-                
-                if hasattr(model, 'predict_proba'):
-                    pred = model.predict_proba(X)[:, 1]
-                else:
-                    # Fallback to decision_function for models without predict_proba
-                    pred = model.decision_function(X)
-                    # Normalize to [0, 1] range
-                    pred = (pred - pred.min()) / (pred.max() - pred.min() + 1e-10)
-                
-                weighted_pred += weight * pred
-        
-        # Return as probability matrix
-        return np.column_stack([1 - weighted_pred, weighted_pred])
-    
-    def predict(self, X):
-        """Generate binary predictions"""
-        return (self.predict_proba(X)[:, 1] >= 0.5).astype(int)
-
-
-class BlendingEnsemble:
-    """
-    Blending ensemble: Train models on train set, use holdout set to train meta-learner.
-    Unlike stacking which uses CV, blending uses a simple train/holdout split.
-    """
-    def __init__(self, base_estimators, meta_learner, holdout_size=0.2, random_state=42):
-        self.base_estimators = base_estimators
-        self.meta_learner = meta_learner
-        self.holdout_size = holdout_size
-        self.random_state = random_state
-        self.fitted_base_estimators_ = []
-        
-    def fit(self, X, y):
-        # Split into train and holdout
-        X_train, X_holdout, y_train, y_holdout = train_test_split(
-            X, y, test_size=self.holdout_size, stratify=y, random_state=self.random_state
-        )
-        
-        # Train base models on train set and predict on holdout
-        holdout_predictions = []
-        for name, estimator in self.base_estimators:
-            fitted_est = clone(estimator)
-            fitted_est.fit(X_train, y_train)
-            self.fitted_base_estimators_.append((name, fitted_est))
-            
-            # Get predictions on holdout set
-            if hasattr(fitted_est, 'predict_proba'):
-                pred = fitted_est.predict_proba(X_holdout)[:, 1]
-            else:
-                # For models without predict_proba (like LinearSVC), use decision_function
-                pred = fitted_est.decision_function(X_holdout)
-                # Normalize to [0, 1] range
-                pred = (pred - pred.min()) / (pred.max() - pred.min() + 1e-10)
-            holdout_predictions.append(pred)
-        
-        # Stack predictions as features for meta-learner
-        meta_features = np.column_stack(holdout_predictions)
-        
-        # Train meta-learner on holdout predictions
-        self.meta_learner.fit(meta_features, y_holdout)
-        
-        return self
-    
-    def predict_proba(self, X):
-        # Get predictions from all base models
-        predictions = []
-        for name, estimator in self.fitted_base_estimators_:
-            if hasattr(estimator, 'predict_proba'):
-                pred = estimator.predict_proba(X)[:, 1]
-            else:
-                pred = estimator.decision_function(X)
-                pred = (pred - pred.min()) / (pred.max() - pred.min() + 1e-10)
-            predictions.append(pred)
-        
-        meta_features = np.column_stack(predictions)
-        return self.meta_learner.predict_proba(meta_features)
-    
-    def predict(self, X):
-        return self.predict_proba(X)[:, 1] >= 0.5
-
-
-class CaruanaEnsemble:
-    """
-    Caruana's Ensemble Selection with Replacement (2004).
-    Greedy forward selection: repeatedly add the model that most improves 
-    ensemble performance on a validation set (with replacement).
-    """
-    def __init__(self, base_estimators, n_iterations=50, metric='accuracy', 
-                 holdout_size=0.2, random_state=42):
-        self.base_estimators = base_estimators
-        self.n_iterations = n_iterations
-        self.metric = metric
-        self.holdout_size = holdout_size
-        self.random_state = random_state
-        self.selected_models_ = []
-        self.fitted_base_estimators_ = []
-        
-    def fit(self, X, y):
-        # Split into train and validation
-        X_train, X_val, y_train, y_val = train_test_split(
-            X, y, test_size=self.holdout_size, stratify=y, random_state=self.random_state
-        )
-        
-        # Train all base models and get validation predictions
-        val_predictions = []
-        for name, estimator in self.base_estimators:
-            fitted_est = clone(estimator)
-            fitted_est.fit(X_train, y_train)
-            self.fitted_base_estimators_.append((name, fitted_est))
-            
-            if hasattr(fitted_est, 'predict_proba'):
-                pred_proba = fitted_est.predict_proba(X_val)[:, 1]
-            else:
-                pred = fitted_est.decision_function(X_val)
-                pred_proba = (pred - pred.min()) / (pred.max() - pred.min() + 1e-10)
-            
-            val_predictions.append(pred_proba)
-        
-        val_predictions = np.array(val_predictions)
-        
-        # Greedy forward selection with replacement
-        ensemble_preds = np.zeros(len(y_val))
-        best_score = 0
-        
-        for iteration in range(self.n_iterations):
-            best_idx = None
-            best_iter_score = best_score
-            
-            # Try adding each model
-            for idx in range(len(self.base_estimators)):
-                # Add this model's predictions to ensemble
-                temp_preds = (ensemble_preds * iteration + val_predictions[idx]) / (iteration + 1)
-                temp_binary = (temp_preds >= 0.5).astype(int)
-                
-                # Calculate score
-                if self.metric == 'accuracy':
-                    score = metrics.accuracy_score(y_val, temp_binary)
-                elif self.metric == 'roc_auc':
-                    score = metrics.roc_auc_score(y_val, temp_preds)
-                else:
-                    score = metrics.f1_score(y_val, temp_binary)
-                
-                # Track best
-                if score > best_iter_score:
-                    best_iter_score = score
-                    best_idx = idx
-            
-            # Add best model to ensemble
-            if best_idx is not None:
-                self.selected_models_.append(best_idx)
-                ensemble_preds = (ensemble_preds * iteration + val_predictions[best_idx]) / (iteration + 1)
-                best_score = best_iter_score
-            else:
-                # No improvement, stop early
-                break
-        
-        print(f"Caruana selected {len(self.selected_models_)} models over {self.n_iterations} iterations")
-        print(f"Model selection counts: {dict(pd.Series([self.base_estimators[i][0] for i in self.selected_models_]).value_counts())}")
-        
-        return self
-    
-    def predict_proba(self, X):
-        if not self.selected_models_:
-            raise ValueError("Ensemble not fitted yet")
-        
-        # Average predictions from selected models
-        predictions = []
-        for idx in self.selected_models_:
-            name, estimator = self.fitted_base_estimators_[idx]
-            if hasattr(estimator, 'predict_proba'):
-                pred = estimator.predict_proba(X)[:, 1]
-            else:
-                pred = estimator.decision_function(X)
-                pred = (pred - pred.min()) / (pred.max() - pred.min() + 1e-10)
-            predictions.append(pred)
-        
-        avg_pred = np.mean(predictions, axis=0)
-        return np.column_stack([1 - avg_pred, avg_pred])
-    
-    def predict(self, X):
-        return self.predict_proba(X)[:, 1] >= 0.5
-
-
-# ============================================
 # MODEL DEFINITIONS
 # ============================================
 
@@ -615,23 +371,6 @@ models['linearsvc'] = Pipeline([
     ))
 ])
 
-# ExtraTrees - TUNED parameters (Best CV score: 0.8192)
-# models['extratrees'] = Pipeline([
-#     ('pre', preprocessor),
-#     ('clf', ExtraTreesClassifier(n_estimators=422, bootstrap=False, criterion='entropy',
-#                                   max_depth=15, max_features=0.7, min_impurity_decrease=8.83839297253796e-05,
-#                                   min_samples_leaf=6, min_samples_split=5,
-#                                   random_state=42, n_jobs=-1))
-# ])
-# models['svm_rbf'] = Pipeline([
-#     ('pre', preprocessor),
-#     ('clf', SVC(kernel='rbf', probability=True, C=1.0, gamma='scale', random_state=42))
-# ])
-# models['knn'] = Pipeline([
-#     ('pre', preprocessor),
-#     ('clf', KNeighborsClassifier(n_neighbors=50, weights='distance', p=2, leaf_size=33, algorithm='auto', n_jobs=-1))
-# ])
-
 
 # Stacking ensemble - Using TUNED base learners + NEW MODELS for diversity
 # Note: Base estimators should NOT include preprocessing - StackingClassifier handles this via pipeline wrapper
@@ -684,13 +423,9 @@ models['voting'] = Pipeline([
     ('pre', preprocessor),
     ('vote', voting_clf)
 ])
-
-# Add optimal weighted ensemble using pre-computed weights
-# models['weighted_optimal'] = Pipeline([
-#     ('pre', preprocessor),
-#     ('weighted', OptimalWeightedEnsemble(random_state=42))
-# ])
-
+# ============================================
+# MODEL EVALUATION
+# ============================================
 
 # Cross-validation
 cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
