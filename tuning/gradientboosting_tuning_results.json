@@ -20,26 +20,26 @@
     "best_score": 0.9165794,
     "best_params": {
       "clf__criterion": "friedman_mse",
-      "clf__learning_rate": 0.03126638381610465,
+      "clf__learning_rate": 0.06572929284732229,
       "clf__loss": "log_loss",
-      "clf__max_depth": 13,
-      "clf__max_features": 0.5,
+      "clf__max_depth": 3,
+      "clf__max_features": "sqrt",
       "clf__max_leaf_nodes": 40,
-      "clf__min_impurity_decrease": 0.025299016798924115,
-      "clf__min_samples_leaf": 19,
-      "clf__min_samples_split": 19,
+      "clf__min_impurity_decrease": 0.005,
+      "clf__min_samples_leaf": 2,
+      "clf__min_samples_split": 22,
       "clf__min_weight_fraction_leaf": 0.033243086381850584,
-      "clf__n_estimators": 1428,
+      "clf__n_estimators": 400,
       "clf__n_iter_no_change": 18,
-      "clf__subsample": 0.717797578735772,
+      "clf__subsample": 0.7238915822865458,
       "clf__tol": 0.0010058313750293708,
-      "clf__validation_fraction": 0.20453875837957222
+      "clf__validation_fraction": 0.20453875837957222,
+      "clf__random_state": 42
     }
   },
   "score_statistics": {
     "mean": 0.878865582,
     "std": 0.06773487004368632,
-    "min": 0.5,
     "max": 0.9165794
   },
   "gb_insights": {

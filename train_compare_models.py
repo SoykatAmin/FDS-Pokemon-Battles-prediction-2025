@@ -592,29 +592,19 @@ models = {
 # Add XGBoost - TUNED parameters loaded dynamically
 models['xgb'] = Pipeline([
     ('pre', preprocessor),
-    ('clf', xgb.XGBClassifier(n_estimators=341, learning_rate=0.0324, eval_metric='logloss',
-                              verbosity=0, random_state=42, n_jobs=4,
-                              reg_alpha=1.67, reg_lambda=2.89, subsample=0.733, colsample_bytree=0.666,
-                              max_depth=7, min_child_weight=13, gamma=0.0694,
-                              device='cuda' if USE_GPU else 'cpu'))
+    ('clf', xgb.XGBClassifier(**xgb_params))
 ])
 
 # Add CatBoost - TUNED parameters loaded dynamically
 models['catboost'] = Pipeline([
     ('pre', preprocessor),
-    ('clf', CatBoostClassifier(iterations=495, learning_rate=0.0373, depth=6,
-                               random_state=42, verbose=0, thread_count=4,
-                               l2_leaf_reg=2.56, bagging_temperature=1.40,
-                               random_strength=0.90))
+    ('clf', CatBoostClassifier(**catboost_params))
 ])
 
 # Add GradientBoosting - TUNED parameters loaded dynamically
 models['gradientboost'] = Pipeline([
     ('pre', preprocessor),
-    ('clf', GradientBoostingClassifier(n_estimators=400, learning_rate=0.06572929284732229,
-                                       max_depth=3, max_features='sqrt', min_impurity_decrease=0.005,
-                                       min_samples_leaf=2, min_samples_split=22,
-                                       subsample=0.7238915822865458, random_state=42))
+    ('clf', GradientBoostingClassifier(**gradientboosting_params))
 ])
 
 # Add LinearSVC - TUNED parameters loaded dynamically (wrapped with CalibratedClassifierCV for predict_proba support)
@@ -650,20 +640,10 @@ models['linearsvc'] = Pipeline([
 stack_estimators = [
     ('logreg', LogisticRegression(**logreg_params)),  # Remove n_jobs for base estimators
     ('lgb', lgb.LGBMClassifier(**lgb_params)),  # Remove n_jobs for base estimators
-    ('catboost', CatBoostClassifier(iterations=495, learning_rate=0.0373, depth=6,
-                                    random_state=42, verbose=0, thread_count=4,
-                                    l2_leaf_reg=2.56, bagging_temperature=1.40,
-                                    random_strength=0.90)),
-    ('gradientboost', GradientBoostingClassifier(n_estimators=400, learning_rate=0.06572929284732229,
-                                       max_depth=3, max_features='sqrt', min_impurity_decrease=0.005,
-                                       min_samples_leaf=2, min_samples_split=22,
-                                       subsample=0.7238915822865458, random_state=42)),
-    ('xgb', xgb.XGBClassifier(n_estimators=341, learning_rate=0.0324, eval_metric='logloss',
-                              verbosity=0, random_state=42, n_jobs=1,
-                              reg_alpha=1.67, reg_lambda=2.89, subsample=0.733, colsample_bytree=0.666,
-                              max_depth=7, min_child_weight=13, gamma=0.0694,
-                              device='cuda' if USE_GPU else 'cpu'))
-]   
+    ('catboost', CatBoostClassifier(**catboost_params)),
+    ('gradientboost', GradientBoostingClassifier(**gradientboosting_params)),
+    ('xgb', xgb.XGBClassifier(**xgb_params))
+]
 
 stack_clf = StackingClassifier(
     estimators=stack_estimators,
@@ -685,19 +665,13 @@ models['stacking'] = Pipeline([
 voting_estimators = [
     ('logreg', LogisticRegression(**logreg_params)),  # Remove n_jobs for base estimators
     ('lgb', lgb.LGBMClassifier(**lgb_params)),  # Remove n_jobs for base estimators
-    ('catboost', CatBoostClassifier(iterations=495, learning_rate=0.0373, depth=6,
-                                    random_state=42, verbose=0, thread_count=4,
-                                    l2_leaf_reg=2.56, bagging_temperature=1.40,
-                                    random_strength=0.90)),
-    ('gradientboost', GradientBoostingClassifier(n_estimators=400, learning_rate=0.06572929284732229,
-                                       max_depth=3, max_features='sqrt', min_impurity_decrease=0.005,
-                                       min_samples_leaf=2, min_samples_split=22,
-                                       subsample=0.7238915822865458, random_state=42)),
-    ('xgb', xgb.XGBClassifier(n_estimators=341, learning_rate=0.0324, eval_metric='logloss',
-                              verbosity=0, random_state=42, n_jobs=1,
-                              reg_alpha=1.67, reg_lambda=2.89, subsample=0.733, colsample_bytree=0.666,
-                              max_depth=7, min_child_weight=13, gamma=0.0694,
-                              device='cuda' if USE_GPU else 'cpu'))  # Remove n_jobs for base estimators
+    ('catboost', CatBoostClassifier(**catboost_params)),
+    ('gradientboost', GradientBoostingClassifier(**gradientboosting_params)),
+    ('xgb', xgb.XGBClassifier(**xgb_params)),
+    ('linearsvc', CalibratedClassifierCV(
+        LinearSVC(**linearsvc_params),
+        cv=3, method='sigmoid'
+    ))
 ]
 
 voting_clf = VotingClassifier(estimators=voting_estimators, voting='soft', n_jobs=1)  # Use n_jobs=1 to avoid GPU conflicts
@@ -708,10 +682,10 @@ models['voting'] = Pipeline([
 ])
 
 # Add optimal weighted ensemble using pre-computed weights
-models['weighted_optimal'] = Pipeline([
-    ('pre', preprocessor),
-    ('weighted', OptimalWeightedEnsemble(random_state=42))
-])
+# models['weighted_optimal'] = Pipeline([
+#     ('pre', preprocessor),
+#     ('weighted', OptimalWeightedEnsemble(random_state=42))
+# ])
 
 
 # Cross-validation
