@@ -1,0 +1,74 @@
+{
+  "experiment_info": {
+    "timestamp": "2025-11-14T11:08:48.937684",
+    "classifier": "gradientboosting",
+    "dataset_size": 10000,
+    "feature_count": 129,
+    "training_time_seconds": 268.8314321041107,
+    "n_iter_searched": 100,
+    "validation_strategy": "k_fold_cross_validation",
+    "cv_folds": 5
+  },
+  "class_distribution": {
+    "class_distribution": {
+      "0": 5000,
+      "1": 5000
+    },
+    "imbalance_ratio": 1.0,
+    "is_imbalanced": false
+  },
+  "best_performance": {
+    "best_score": 0.8463,
+    "best_params": {
+      "clf__criterion": "friedman_mse",
+      "clf__learning_rate": 0.10038680699523948,
+      "clf__loss": "log_loss",
+      "clf__max_depth": 3,
+      "clf__max_features": 0.7,
+      "clf__max_leaf_nodes": 60,
+      "clf__min_impurity_decrease": 0.04267889053367494,
+      "clf__min_samples_leaf": 19,
+      "clf__min_samples_split": 18,
+      "clf__min_weight_fraction_leaf": 0.007309933569618976,
+      "clf__n_estimators": 385,
+      "clf__n_iter_no_change": 20,
+      "clf__subsample": 0.8259364533050466,
+      "clf__tol": 7.570863942835236e-05,
+      "clf__validation_fraction": 0.2163291425042516
+    }
+  },
+  "score_statistics": {
+    "mean": 0.8159869999999999,
+    "std": 0.052515107645324306,
+    "min": 0.5,
+    "max": 0.8463
+  },
+  "gb_insights": {
+    "model_complexity": {
+      "n_estimators": 385,
+      "max_depth": 3,
+      "min_samples_split": 18,
+      "min_samples_leaf": 19,
+      "max_features": "0.7",
+      "max_leaf_nodes": 60,
+      "complexity_score": 1.155
+    },
+    "regularization": {
+      "min_weight_fraction_leaf": 0.007309933569618976,
+      "min_impurity_decrease": 0.04267889053367494,
+      "subsample": 0.8259364533050466,
+      "validation_fraction": 0.2163291425042516,
+      "early_stopping_patience": 20,
+      "tolerance": 7.570863942835236e-05,
+      "total_strength": 0.2240523707982473
+    },
+    "algorithm": {
+      "loss_function": "log_loss",
+      "split_criterion": "friedman_mse"
+    },
+    "learning": {
+      "learning_rate": 0.10038680699523948,
+      "total_estimators": 385
+    }
+  }
+}

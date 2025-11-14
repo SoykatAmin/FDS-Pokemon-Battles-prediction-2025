@@ -3,15 +3,14 @@ import joblib
 import pandas as pd
 import numpy as np
 import json
-from sklearn.neighbors import KNeighborsClassifier
 from sklearn.pipeline import Pipeline
 from sklearn.impute import SimpleImputer
 from sklearn.preprocessing import StandardScaler
 from sklearn.model_selection import StratifiedKFold, cross_validate
 from sklearn.linear_model import LogisticRegression
-from sklearn.ensemble import RandomForestClassifier, ExtraTreesClassifier, GradientBoostingClassifier
+from sklearn.ensemble import GradientBoostingClassifier
 from sklearn.ensemble import StackingClassifier, VotingClassifier
-from sklearn.svm import SVC, LinearSVC
+from sklearn.svm import LinearSVC
 from sklearn.calibration import CalibratedClassifierCV
 import lightgbm as lgb
 import xgboost as xgb
@@ -665,16 +664,21 @@ models['stacking'] = Pipeline([
 voting_estimators = [
     ('logreg', LogisticRegression(**logreg_params)),  # Remove n_jobs for base estimators
     ('lgb', lgb.LGBMClassifier(**lgb_params)),  # Remove n_jobs for base estimators
+    ('xgb', xgb.XGBClassifier(**xgb_params)),
     ('catboost', CatBoostClassifier(**catboost_params)),
     ('gradientboost', GradientBoostingClassifier(**gradientboosting_params)),
-    ('xgb', xgb.XGBClassifier(**xgb_params)),
     ('linearsvc', CalibratedClassifierCV(
         LinearSVC(**linearsvc_params),
         cv=3, method='sigmoid'
     ))
 ]
 
-voting_clf = VotingClassifier(estimators=voting_estimators, voting='soft', n_jobs=1)  # Use n_jobs=1 to avoid GPU conflicts
+voting_clf = VotingClassifier(
+    estimators=voting_estimators,
+    voting='soft',
+    n_jobs=1
+    
+)
 # Wrap voting in pipeline so preprocessing is done once before voting
 models['voting'] = Pipeline([
     ('pre', preprocessor),
