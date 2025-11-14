@@ -4,13 +4,13 @@ Model Definitions module.
 Defines all model pipelines.
 """
 
-from turtle import clone
 import numpy as np
 from sklearn.pipeline import Pipeline
 from sklearn.linear_model import LogisticRegression
 from sklearn.ensemble import GradientBoostingClassifier, StackingClassifier, VotingClassifier
 from sklearn.svm import LinearSVC
 from sklearn.calibration import CalibratedClassifierCV
+import sklearn.base as base
 import lightgbm as lgb
 import xgboost as xgb
 from catboost import CatBoostClassifier
@@ -100,12 +100,12 @@ def get_models():
     # We define estimators *with preprocessing* for the VotingClassifier's list
     
     voting_estimators = [
-        ('logreg', clone(models['logreg'])),
-        ('lgb', clone(models['lgb'])),
-        ('xgb', clone(models['xgb'])),
-        ('catboost', clone(models['catboost'])),
-        ('gradientboost', clone(models['gradientboost'])),
-        ('linearsvc', clone(models['linearsvc']))
+        ('logreg', base.clone(models['logreg'])),
+        ('lgb', base.clone(models['lgb'])),
+        ('xgb', base.clone(models['xgb'])),
+        ('catboost', base.clone(models['catboost'])),
+        ('gradientboost', base.clone(models['gradientboost'])),
+        ('linearsvc', base.clone(models['linearsvc']))
     ]
 
     voting_clf = VotingClassifier(
