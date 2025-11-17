@@ -22,6 +22,10 @@ from tqdm import tqdm
 import json
 import joblib
 import warnings
+
+import sys
+sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
+
 from load_data import load_train_data
 from features import create_simple_features, add_interaction_features
 

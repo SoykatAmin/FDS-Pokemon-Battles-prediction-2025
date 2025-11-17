@@ -6,14 +6,13 @@ def load_train_data(train_file_path):
     Load training data from the JSONL file.
     """
     train_data = []
-    print(f"Loading data from '{train_file_path}'...")
     try:
         with open(train_file_path, 'r') as f:
             for line in f:
                 train_data.append(json.loads(line))
-        print(f"Successfully loaded {len(train_data)} battles.")
+        print(f"Loaded {len(train_data)} training records from {train_file_path}")
     except FileNotFoundError:
-        print(f"ERROR: Could not find the training file at '{train_file_path}'.")
+        print(f"ERROR: Could not find the train file at '{train_file_path}'.")
         return None
     return train_data
 
