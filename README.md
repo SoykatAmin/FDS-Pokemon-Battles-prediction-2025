@@ -1,6 +1,5 @@
 # FDS Pokémon Battles Prediction 2025
 
-<<<<<<< HEAD
 This repository contains code for predicting Pokémon battle outcomes from a dataset of simulated VGC-style battles. It includes feature extraction, model training/evaluation, ensemble methods, and utilities to generate competition-ready submissions.
 
 Purpose
@@ -11,7 +10,7 @@ Purpose
 Repository structure (important files)
 - `features.py` — feature engineering utilities (`create_simple_features`, `add_interaction_features`).
 - `load_data.py` — dataset loading helpers for train/test JSONL files.
-- `train_compare_models.py` — run cross-validation, compare models, and save trained artifacts to `models/`.
+- `train.py` — run cross-validation, compare models, and save trained artifacts to `models/`.
 - `models.py` — programmatic model definitions and `get_models()` helper (pipelines with preprocessor).
 - `submission.py` — `make_submission(model_path, feature_list, ...)` helper and CLI to create binary `submission.csv`.
 - `dataset/` — input `train.jsonl`, `test.jsonl`, and `sample_submission.csv`.
